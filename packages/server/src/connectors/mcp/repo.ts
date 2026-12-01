@@ -140,6 +140,8 @@ export function clearConnection(db: DB, id: string, now: number): void {
 export interface StoredToolSwitch {
   on: boolean;
   access: 'read' | 'write';
+  /** Admin switch "Allow in group chats" (write tools only; missing = off). */
+  group?: boolean;
 }
 
 export interface StoredAgentSettings {
@@ -173,6 +175,34 @@ export function writeAgentSettings(
      ON CONFLICT(connector_id, agent_id) DO UPDATE SET settings_json = excluded.settings_json,
        tools_json = excluded.tools_json, updated_at = excluded.updated_at`,
   ).run(id, agentId, JSON.stringify(value.settings), JSON.stringify(value.tools), now);
+}
+
+/**
+ * Whether an admin allowed this write tool in WhatsApp group chats for this agent. A list
+ * connector uses its own id; an extension uses `ext:<name>` (a namespace of this table, which has
+ * no foreign key on the connector).
+ */
+export function groupWriteAllowed(
+  db: DB,
+  connectorId: string,
+  agentId: number,
+  tool: string,
+): boolean {
+  return readAgentSettings(db, connectorId, agentId)?.tools[tool]?.group === true;
+}
+
+export function setGroupWriteAllowed(
+  db: DB,
+  connectorId: string,
+  agentId: number,
+  tool: string,
+  allowed: boolean,
+  now: number,
+): void {
+  const stored = readAgentSettings(db, connectorId, agentId) ?? { settings: {}, tools: {} };
+  const before = stored.tools[tool] ?? { on: false, access: 'write' as const };
+  stored.tools[tool] = { ...before, group: allowed };
+  writeAgentSettings(db, connectorId, agentId, stored, now);
 }
 
 // ── activity ────────────────────────────────────────────────────────────────────────────────

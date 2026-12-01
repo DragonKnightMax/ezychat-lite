@@ -520,6 +520,27 @@ describe('disconnect, settings, activity and choices', () => {
     expect(auditActions()).toContain('connector.disconnect');
   });
 
+  it('keeps the "Allow in group chats" switch of a write tool, and refuses it for a look-up', async () => {
+    await setUp();
+    const agentId = makeAgent();
+    const url = `/test-kedai/agents/${agentId}`;
+    expect((await api('GET', url)).json().groupTools).toEqual({});
+    expect((await api('PUT', url, { groupTools: { find_invoice: true } })).statusCode).toBe(400);
+    expect((await api('PUT', url, { groupTools: { nope: true } })).statusCode).toBe(400);
+    const on = await api('PUT', url, {
+      tools: { create_quotation: true },
+      groupTools: { create_quotation: true },
+    });
+    expect(on.json().groupTools).toEqual({ create_quotation: true });
+    // a later save of other fields keeps it; turning it off removes it
+    expect((await api('PUT', url, { tools: { find_invoice: false } })).json().groupTools).toEqual({
+      create_quotation: true,
+    });
+    expect(
+      (await api('PUT', url, { groupTools: { create_quotation: false } })).json().groupTools,
+    ).toEqual({});
+  });
+
   it('gives defaults, validates every setting type and the tool switches, and audits changes', async () => {
     await setUp();
     const agentId = makeAgent();
@@ -537,6 +558,7 @@ describe('disconnect, settings, activity and choices', () => {
         list_price_lists: true,
         create_quotation: false,
       },
+      groupTools: {},
     });
     const bad: object[] = [
       { settings: { unknown: 1 } },
@@ -590,6 +612,7 @@ describe('disconnect, settings, activity and choices', () => {
         list_price_lists: true,
         create_quotation: true,
       },
+      groupTools: {},
     });
     const meta = JSON.parse(
       (
@@ -603,6 +626,7 @@ describe('disconnect, settings, activity and choices', () => {
       agentId,
       fields: ['days', 'branch', 'note', 'limit'],
       tools: ['create_quotation'],
+      groupTools: [],
     });
   });
 

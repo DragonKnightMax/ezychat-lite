@@ -83,3 +83,41 @@ no-mock decision as Part D (a dialog of existing primitives on the existing Sett
 | Two ways    | Blank (name, tabs, comma-separated column names, access per tab) or **{template} layout**: every template with an optional `sheet` (`AgentTemplateEntry.sheet`, list or built-in; the built-in Claims template has one) fills the same editable form. Agents do not record their template, so all layouts are offered. |
 | Contract    | `sheet` is optional on template entries: older lists keep working and older apps strip it. The publishing repo must regenerate `schema/template-v1.json` (closed objects) before publishing a `sheet` (publisher README).                                                                                              |
 | Audit, logs | `google_sheets.spreadsheet_created` {agentId, spreadsheetId, tabs, formulas} (counts, never names or cells) plus the usual `google_sheets.agent_settings`. Log `google_sheets_created` with counts.                                                                                                                    |
+
+## Images in and out of a turn: file handles (decision 2026-12-01)
+
+Goal: an agent can pass an image to any MCP tool that accepts one, with the admin's instructions deciding which
+image, and core hard-coding no source, connector name or prefix. A model cannot write image bytes (a 1 MB image is
+about 1.3 million characters of base64), so core keeps the bytes and shows the model only an opaque handle.
+
+- **Store** (`ai/agent/turn-files.ts`, `TurnFiles`): one per `agentTurnTools` call, i.e. one turn in one chat; memory
+  only, never persisted, never shared. Handles are `file_1`, `file_2`, … in the order added. Only JPEG/PNG/WebP read from
+  the bytes, at most `FILE_MAX_BYTES` (5 MB, the one constant, = `AI_MAX_IMAGE_BYTES`); anything else is refused.
+  `resolve(handle, chatJid)` refuses an unknown handle, another turn's handle and another chat with a plain sentence the
+  model can act on ("not available in this chat").
+- **In:** (a) the customer images the model is shown this turn (`images` option of `agentTurnTools`, the same list the
+  prompt attaches, oldest first) become `file_1…`; the tool description says "Images in this chat: file_1, …". (b) Images
+  an MCP tool returns (`image` content, or an embedded `resource` with a blob; `interpretResult` → `outcome.images`) are
+  added on return and the result text says `[image file_3 (image/png, 42 KB)]`. A URL a tool returns is **never**
+  fetched (no SSRF): a connector that only returns links must offer its own download tool that returns the image.
+- **Out:** a string property with JSON Schema `contentEncoding: "base64"` is a file field (the bounded schema keeps that
+  marker and `contentMediaType`). The model sees a handle string (description added); on call `swapFileHandles` checks
+  the handle belongs to this turn and chat, swaps in the base64, and fills the object's sibling `content_type` /
+  `mime_type` string property (hidden from the model) with the sniffed type. A field's own `contentMediaType` must fit
+  the sniffed type (`image/*` allowed), else the model gets a message. There is no property-name fallback (`*_base64`).
+  Order in `mcp/tools.ts`: `cleanArgs` against the model's schema → guards (which never see the bytes) → swap → call.
+  A partner connection cached before this change has no marker until it is reconnected or its tools are refreshed.
+- **Group chats:** a group turn stays look-ups only, except write tools an admin switched on per agent and per tool
+  ("Allow in group chats", default off; `groupTools` in `ConnectorAgentSettings`, stored as `group: true` in
+  `connector_agent_settings.tools_json`; only for tools that change data, 400 otherwise; audit `connector.agent_settings`
+  lists `groupTools`). `agentTurnTools(..., { group: true })` (the group call in `ai/service.ts`) is what lets them
+  through; Try it, scheduled tasks and previews never pass it, and a write tool still reports "Test only" without a chat.
+  The tool's own guards (confirm first, value from, limits) still apply in a group: `confirmFirst` needs a customer
+  message after the AI's reply in that chat, so an admin who allows a guarded tool in groups should expect that rule.
+- **Extensions** (`AgentToolsInput`, all optional, so older extensions and older cores keep working): `files`
+  (`add(bytes)` → `{handle, mime, size}` or null; `resolve(handle)` → bytes + sniffed type or a message) is the same store
+  as above, bound to this turn's chat; `group` (a group turn) and `groupWriteAllowed(toolName)` say which of the
+  extension's own write tools an admin allowed in group chats. The switch lives in the same table under the pseudo
+  connector id `ext:<extension name>` (`setGroupWriteAllowed`, `groupWriteAllowed` in `connectors/mcp/repo.ts`); core has
+  no UI for an extension's tools, so the extension sets it from its own admin page. `lookupsOnly` stays `true` in a
+  group turn: an extension offers a write tool there only when `group && groupWriteAllowed(name)`.

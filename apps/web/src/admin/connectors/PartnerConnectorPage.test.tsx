@@ -643,6 +643,9 @@ describe('Partner connector: Settings', () => {
     const save = within(card).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     await user.click(within(card).getByTestId('tool-switch-create_quotation'));
+    // A tool that changes data and is on gets "Allow in group chats" (off until switched on).
+    expect(within(card).queryByTestId('group-switch-add_note')).toBeNull();
+    await user.click(within(card).getByTestId('group-switch-create_quotation'));
     fireEvent.change(within(card).getByLabelText('From'), { target: { value: '19:00' } });
     await user.click(save);
     expect(within(card).getByText('Fill in this setting.')).toBeTruthy();
@@ -670,6 +673,7 @@ describe('Partner connector: Settings', () => {
         calendar: 'team',
       },
       tools: { find_invoice: true, create_quotation: true, add_note: false },
+      groupTools: { create_quotation: true },
     });
     expect(
       fetchMock.mock.calls.some(
@@ -698,6 +702,7 @@ describe('Partner connector: Settings', () => {
     w.mcpSettings['lejar:1'] = {
       settings: { note: 'Saved note', validDays: 7 },
       tools: { find_invoice: false, add_note: true },
+      groupTools: {},
     };
     w.fail = { 'PUT /connectors/mcp/lejar/agents/1': 500 };
     stubServer(w);

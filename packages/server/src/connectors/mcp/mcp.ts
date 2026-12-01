@@ -7,6 +7,7 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { McpError as RpcError } from '@modelcontextprotocol/sdk/types.js';
+import { imagesOfResult } from '../../ai/agent/turn-files.js';
 import { InteractiveSignInNeeded } from './oauth.js';
 import { guardedFetch, NetProbe, REQUEST_TIMEOUT_MS, type NetPolicy } from './net.js';
 
@@ -149,6 +150,10 @@ function boundedNode(raw: unknown, depth: number): Record<string, unknown> {
   const description =
     text(node.description, SCHEMA_LIMITS.text) || text(node.title, SCHEMA_LIMITS.text);
   if (description) out.description = description;
+  // A base64 string is a file field: core swaps a file handle for the bytes (turn-files.ts).
+  if (node.contentEncoding === 'base64') out.contentEncoding = 'base64';
+  if (typeof node.contentMediaType === 'string')
+    out.contentMediaType = node.contentMediaType.slice(0, 64);
   if (Array.isArray(node.enum)) {
     const values = node.enum
       .filter((v) => ['string', 'number', 'boolean'].includes(typeof v) || v === null)
@@ -220,7 +225,13 @@ export function partnerTool(def: ToolDefinition): PartnerTool {
 // ── results ───────────────────────────────────────────────────────────────────────────────────
 
 export type CallOutcome =
-  | { kind: 'ok'; text: string; structured: unknown }
+  | {
+      kind: 'ok';
+      text: string;
+      structured: unknown;
+      /** Images of the result (image content, embedded blob); null = over the size limit. */
+      images?: Array<Buffer | null>;
+    }
   | { kind: 'nothing_found'; text: string }
   | { kind: 'failed' };
 
@@ -266,6 +277,7 @@ export function interpretResult(result: unknown): CallOutcome {
     };
   }
   const body = textOf(r);
+  const images = imagesOfResult(r.content);
   if (r.isError) {
     let code: unknown;
     try {
@@ -278,21 +290,23 @@ export function interpretResult(result: unknown): CallOutcome {
     return { kind: 'failed' };
   }
   if (r.structuredContent !== undefined) {
-    if (isEmpty(r.structuredContent)) return { kind: 'nothing_found', text: 'Nothing found.' };
+    if (isEmpty(r.structuredContent) && !images.length)
+      return { kind: 'nothing_found', text: 'Nothing found.' };
     return {
       kind: 'ok',
       text: capText(JSON.stringify(r.structuredContent) ?? ''),
       structured: r.structuredContent,
+      ...(images.length ? { images } : {}),
     };
   }
-  if (!body.trim()) return { kind: 'nothing_found', text: 'Nothing found.' };
+  if (!body.trim() && !images.length) return { kind: 'nothing_found', text: 'Nothing found.' };
   let structured: unknown;
   try {
     structured = JSON.parse(body);
   } catch {
     structured = undefined;
   }
-  return { kind: 'ok', text: capText(body), structured };
+  return { kind: 'ok', text: capText(body), structured, ...(images.length ? { images } : {}) };
 }
 
 /** String and number leaves of a result (for `valueFrom`), at most `max`, each ≤ 200 characters. */

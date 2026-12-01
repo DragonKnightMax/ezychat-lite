@@ -23,6 +23,13 @@ export {
   type AgentToolsResult,
   type AiToolCallEvent,
 } from './ai/agent/extension-tools.js';
+export {
+  FILE_MAX_BYTES,
+  type AgentTurnFiles,
+  type FileInfo,
+  type Resolved as ResolvedFile,
+} from './ai/agent/turn-files.js';
+export { setGroupWriteAllowed } from './connectors/mcp/repo.js';
 export { AGENT_MAX_STEPS } from './ai/agent/turn.js';
 export { tryAgentReply } from './ai/try-agent.js';
 export { tunnelPublicUrls } from './tunnel/index.js';

@@ -2141,6 +2141,8 @@
       "agentHint": "Apa yang {{agent}} boleh buat dengan penyambung ini, dan tetapan yang dipatuhinya.",
       "toolsTitle": "Apa yang {{agent}} boleh buat",
       "toolsNote": "Alat yang mengubah data bermula dalam keadaan mati. Semakan bermula dalam keadaan hidup.",
+      "groupTool": "Benarkan dalam sembang kumpulan",
+      "groupToolHint": "Mati: alat ini hanya digunakan dalam sembang satu-satu. Hidup: AI juga boleh menggunakannya apabila menjawab dalam kumpulan WhatsApp.",
       "choose": "Pilih",
       "choicesError": "Tidak dapat memuatkan pilihan.",
       "retry": "Cuba semula",

@@ -1604,6 +1604,8 @@ export function createAiService(
             },
             onCall: (name) => toolCalls.push(name),
             lookupsOnly: true,
+            group: true,
+            images: files.images,
             record: recordContext(batch, files, true),
           },
         );
@@ -1968,6 +1970,7 @@ export function createAiService(
               lookupAbort.abort();
             },
             onCall: (name) => toolCalls.push(name),
+            images: given.images,
             record: recordContext(batch, given, false),
           },
         );

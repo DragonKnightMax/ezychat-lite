@@ -212,6 +212,8 @@ export interface TurnConnector {
   entry: ConnectorEntry;
   tools: Array<{ def: ConnectorTool; partner: PartnerTool }>;
   settings: Record<string, unknown>;
+  /** Write tools an admin allowed in WhatsApp group chats (by partner tool name). */
+  groupTools: Record<string, boolean>;
 }
 
 export interface ConnectorMcpOptions {
@@ -497,6 +499,7 @@ export function createConnectorMcpService(ctx: AppContext, options: ConnectorMcp
         (entry.settings ?? []).filter((s) => s.default !== undefined).map((s) => [s.id, s.default]),
       ),
       tools: Object.fromEntries(entry.tools!.map((t) => [t.name, t.access === 'read'])),
+      groupTools: {},
     };
   }
 
@@ -514,6 +517,8 @@ export function createConnectorMcpService(ctx: AppContext, options: ConnectorMcp
       const saved = stored.tools[tool.name];
       if (saved && typeof saved.on === 'boolean' && saved.access === tool.access)
         base.tools[tool.name] = saved.on;
+      if (saved?.group === true && saved.access === tool.access && tool.access === 'write')
+        base.groupTools[tool.name] = true;
     }
     return base;
   }
@@ -579,7 +584,8 @@ export function createConnectorMcpService(ctx: AppContext, options: ConnectorMcp
     putAgentSettings(
       id: string,
       agentId: number,
-      body: ConnectorAgentSettings,
+      body: Omit<ConnectorAgentSettings, 'groupTools'> &
+        Partial<Pick<ConnectorAgentSettings, 'groupTools'>>,
       actor: { userId: number; ip: string | null },
     ): ConnectorAgentSettings {
       const entry = configEntry(id);
@@ -599,10 +605,17 @@ export function createConnectorMcpService(ctx: AppContext, options: ConnectorMcp
         if (!tools.has(key)) throw errors.validation(`${key}: unknown tool`);
         switches[key] = value;
       }
+      const groupSwitches: Record<string, boolean> = {};
+      for (const [key, value] of Object.entries(parsed.groupTools)) {
+        if (tools.get(key)?.access !== 'write')
+          throw errors.validation(`${key}: only a tool that changes data can be allowed in groups`);
+        groupSwitches[key] = value;
+      }
       const before = effectiveSettings(entry, agentId);
       const next: ConnectorAgentSettings = {
         settings: { ...before.settings, ...settings },
         tools: { ...before.tools, ...switches },
+        groupTools: { ...before.groupTools, ...groupSwitches },
       };
       for (const key of Object.keys(parsed.settings))
         if (parsed.settings[key] === null) delete next.settings[key];
@@ -618,6 +631,9 @@ export function createConnectorMcpService(ctx: AppContext, options: ConnectorMcp
       const toggled = Object.keys(next.tools).filter(
         (key) => before.tools[key] !== next.tools[key],
       );
+      const groupToggled = Object.keys(next.groupTools).filter(
+        (key) => (before.groupTools[key] === true) !== (next.groupTools[key] === true),
+      );
       writeAgentSettings(
         ctx.db,
         entry.id,
@@ -627,18 +643,28 @@ export function createConnectorMcpService(ctx: AppContext, options: ConnectorMcp
           tools: Object.fromEntries(
             entry.tools!.map((t) => [
               t.name,
-              { on: next.tools[t.name] === true, access: t.access },
+              {
+                on: next.tools[t.name] === true,
+                access: t.access,
+                ...(next.groupTools[t.name] === true ? { group: true } : {}),
+              },
             ]),
           ),
         },
         now(),
       );
-      if (changed.length || toggled.length)
+      if (changed.length || toggled.length || groupToggled.length)
         audit(ctx.db, {
           userId: actor.userId,
           action: 'connector.agent_settings',
           ip: actor.ip,
-          meta: { connectorId: entry.id, agentId, fields: changed, tools: toggled },
+          meta: {
+            connectorId: entry.id,
+            agentId,
+            fields: changed,
+            tools: toggled,
+            groupTools: groupToggled,
+          },
         });
       return effectiveSettings(entry, agentId);
     },
@@ -989,7 +1015,14 @@ export function createConnectorMcpService(ctx: AppContext, options: ConnectorMcp
         const tools = entry
           .tools!.filter((def) => effective.tools[def.name] && partner.get(def.name)?.inputSchema)
           .map((def) => ({ def, partner: partner.get(def.name)! }));
-        if (tools.length) out.push({ row, entry, tools, settings: effective.settings });
+        if (tools.length)
+          out.push({
+            row,
+            entry,
+            tools,
+            settings: effective.settings,
+            groupTools: effective.groupTools,
+          });
       }
       return out;
     },

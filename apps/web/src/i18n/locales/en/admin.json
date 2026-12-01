@@ -2158,6 +2158,8 @@
       "agentHint": "What {{agent}} may do with this connector, and the settings it follows.",
       "toolsTitle": "What {{agent}} may do",
       "toolsNote": "Tools that change data start off. Look-ups start on.",
+      "groupTool": "Allow in group chats",
+      "groupToolHint": "Off: this tool is used only in one-to-one chats. On: the AI may also use it when it answers in a WhatsApp group.",
       "choose": "Choose",
       "choicesError": "Could not load the choices.",
       "retry": "Retry",

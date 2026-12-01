@@ -1,3 +1,4 @@
+import { InfoTip } from '@/components/app/InfoTip';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ShieldCheck } from 'lucide-react';
@@ -61,7 +62,11 @@ export function withDefaults(
 ): ConnectorAgentSettings {
   const settings: Values = {};
   for (const s of entry.settings ?? []) settings[s.id] = saved.settings[s.id] ?? initialValue(s);
-  return { settings, tools: withToolDefaults(entry.tools ?? [], saved.tools) };
+  return {
+    settings,
+    tools: withToolDefaults(entry.tools ?? [], saved.tools),
+    groupTools: saved.groupTools ?? {},
+  };
 }
 
 const isEmpty = (v: unknown) =>
@@ -121,6 +126,10 @@ export function PartnerSettingsCard({
     if (value) setDraft({ ...value, tools: { ...value.tools, [name]: on } });
   };
 
+  const setGroupTool = (name: string, on: boolean) => {
+    if (value) setDraft({ ...value, groupTools: { ...value.groupTools, [name]: on } });
+  };
+
   const submit = () => {
     if (!value) return;
     const next: Record<string, Problem> = {};
@@ -138,6 +147,7 @@ export function PartnerSettingsCard({
         }),
       ),
       tools: value.tools,
+      groupTools: value.groupTools,
     };
     save.mutate(body, {
       onSuccess: () => {
@@ -191,6 +201,8 @@ export function PartnerSettingsCard({
                       tool={tool}
                       on={Boolean(value.tools[tool.name])}
                       onChange={(on) => setTool(tool.name, on)}
+                      group={Boolean(value.groupTools[tool.name])}
+                      onGroupChange={(on) => setGroupTool(tool.name, on)}
                     />
                   ))}
                 </div>
@@ -218,13 +230,18 @@ function ToolSwitch({
   tool,
   on,
   onChange,
+  group,
+  onGroupChange,
 }: {
   tool: ConnectorTool;
   on: boolean;
   onChange: (on: boolean) => void;
+  group: boolean;
+  onGroupChange: (on: boolean) => void;
 }) {
   const { t, i18n } = useTranslation('admin');
   const id = useId();
+  const groupId = useId();
   return (
     <div className="flex items-start justify-between gap-4 px-3 py-3">
       <div className="min-w-0">
@@ -239,6 +256,21 @@ function ToolSwitch({
         <p className="mt-1 text-sm break-words text-muted-foreground">
           {connectorText(tool.description, i18n.language)}
         </p>
+        {tool.access === 'write' && on && (
+          <div className="mt-2 flex items-center gap-2">
+            <Switch
+              id={groupId}
+              checked={group}
+              onCheckedChange={onGroupChange}
+              data-testid={`group-switch-${tool.name}`}
+            />
+            <Label htmlFor={groupId}>{t('connectors.partner.groupTool')}</Label>
+            <InfoTip
+              title={t('connectors.partner.groupTool')}
+              body={t('connectors.partner.groupToolHint')}
+            />
+          </div>
+        )}
       </div>
       <Label htmlFor={id} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center">
         <Switch

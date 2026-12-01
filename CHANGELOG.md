@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An AI agent can pass an image to any connector tool that takes one: the customer's photo or an image another tool returned. The agent sees only a file handle; the app sends the picture itself.
+- Connector tools that change data have an "Allow in group chats" switch (off by default), so the AI can use them when it answers in a WhatsApp group.
+
 ## [0.1.92] - 2026-12-01
 
 ### Fixed

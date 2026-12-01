@@ -359,6 +359,8 @@ export type ConnectorConnectProgress = z.infer<typeof ConnectorConnectProgress>;
 export const ConnectorAgentSettings = z.object({
   settings: z.record(z.string(), z.unknown()).default({}),
   tools: z.record(z.string(), z.boolean()).default({}),
+  /** "Allow in group chats" per write tool (default off; look-up tools always work in groups). */
+  groupTools: z.record(z.string(), z.boolean()).default({}),
 });
 export type ConnectorAgentSettings = z.infer<typeof ConnectorAgentSettings>;
 

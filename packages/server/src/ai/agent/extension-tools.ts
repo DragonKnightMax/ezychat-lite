@@ -3,6 +3,8 @@ import type { Logger } from 'pino';
 import type { AiToolUsedPayload } from '@ezychat/shared';
 import { AI_TOOL_LABEL_CHARACTERS } from '@ezychat/shared';
 import type { AppContext } from '../../context.js';
+import { groupWriteAllowed } from '../../connectors/mcp/repo.js';
+import type { AgentTurnFiles } from './turn-files.js';
 
 /**
  * The kind of agent that may get extension tools. Every customer-facing AI agent passes `'sales'`
@@ -26,6 +28,19 @@ export interface AgentToolsInput {
   lookupsOnly?: boolean;
   /** Aborted when the turn is cancelled, times out or ends early (a failed look-up). */
   signal: AbortSignal;
+  /**
+   * The images of this turn and chat, by opaque handle (`file_1`). Register an image your tool
+   * received (`add`) and show the model only the handle; resolve a handle the model passes back
+   * (`resolve`). Handles die with the turn and never work in another chat. Absent in an older core.
+   */
+  files?: AgentTurnFiles;
+  /**
+   * A WhatsApp group turn (`lookupsOnly` is `true` too). Offer a tool that changes data here only
+   * when `groupWriteAllowed(toolName)` says an admin switched it on for this agent (absent: no).
+   */
+  group?: boolean;
+  /** Whether this agent's admin allowed this write tool in group chats (`setGroupWriteAllowed`). */
+  groupWriteAllowed?: (toolName: string) => boolean;
 }
 
 /** Owner-facing labels of one tool: "AI looked up {{title}} · {{sourceLabel}}". */
@@ -213,7 +228,13 @@ export async function extensionAgentTools(
     if (!ext.agentTools || input.signal.aborted) continue;
     let result: AgentToolsResult | null;
     try {
-      result = await setup(ctx, ext.name, ext.agentTools.bind(ext), input);
+      const agentId = input.agentId;
+      result = await setup(ctx, ext.name, ext.agentTools.bind(ext), {
+        ...input,
+        // The switch an admin set for this extension's tools (one namespace per extension).
+        groupWriteAllowed: (tool) =>
+          agentId !== undefined && groupWriteAllowed(ctx.db, `ext:${ext.name}`, agentId, tool),
+      });
     } catch (error) {
       log.warn(
         { event: 'ai_tools_setup_failed', source: ext.name, errName: errName(error) },

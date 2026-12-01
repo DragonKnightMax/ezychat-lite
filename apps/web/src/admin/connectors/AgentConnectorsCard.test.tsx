@@ -82,7 +82,7 @@ describe('Agent page → Connectors', () => {
           }),
           listed(entry('stok', { name: 'Stok Awan' })),
         ]),
-        mcpSettings: { 'lejar:3': { settings: {}, tools: { add: true } } },
+        mcpSettings: { 'lejar:3': { settings: {}, tools: { add: true }, groupTools: {} } },
       }),
     );
     card();
@@ -112,7 +112,7 @@ describe('Agent page → Connectors', () => {
             connection: connection('connected'),
           }),
         ]),
-        mcpSettings: { 'lejar:3': { settings: {}, tools: { find: false } } },
+        mcpSettings: { 'lejar:3': { settings: {}, tools: { find: false }, groupTools: {} } },
       }),
     );
     card();
@@ -149,7 +149,7 @@ describe('Agent page → Connectors', () => {
             delisted: true,
           }),
         ]),
-        mcpSettings: { 'lejar:3': { settings: {}, tools: { find: false } } },
+        mcpSettings: { 'lejar:3': { settings: {}, tools: { find: false }, groupTools: {} } },
       }),
     );
     card();

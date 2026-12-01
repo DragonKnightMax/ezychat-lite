@@ -14,6 +14,8 @@ import {
   mcpConnectorAgentTools,
   mcpConnectorLookupsAvailable,
 } from '../../connectors/mcp/tools.js';
+import type { AiPromptImage } from '../provider-types.js';
+import { agentTurnFiles, TurnFiles } from './turn-files.js';
 import {
   extensionAgentTools,
   extensionLookupsAvailable,
@@ -46,7 +48,8 @@ export function agentLookupsAvailable(
 /**
  * The tools of one AI agent turn besides the core read tools: core connector tools first, then
  * every extension's. Failures of either end the turn (the caller hands over with `lookup_failed`).
- * `lookupsOnly` (a WhatsApp group answer): no calendar booking and no connector write tool; a sheet
+ * `lookupsOnly` (a WhatsApp group answer): no calendar booking and no connector write tool unless an
+ * admin allowed that tool in group chats (`group: true`, per agent and tool); a sheet
  * row (`add_sheet_row`) and saving a member's file (`save_file_to_drive`) are the writes a group turn
  * keeps (both only for the batch's senders). Extensions read `input.lookupsOnly`: it reaches them
  * as `false` only when the caller said `false`, the core turn is not `lookupsOnly` and there is a
@@ -62,9 +65,17 @@ export async function agentTurnTools(
     onFailure: () => void;
     onCall?: (name: string) => void;
     lookupsOnly?: boolean;
+    /** A WhatsApp group answer in a chat (not Try it): admin-allowed write tools stay offered. */
+    group?: boolean;
+    /** The customer images shown to the model this turn: they become `file_1`, `file_2`, … (oldest first). */
+    images?: readonly AiPromptImage[];
     record?: SheetRecordContext;
   },
 ): Promise<ExtensionToolsTurn> {
+  // One file store per turn and chat: handles never outlive the turn or reach another chat.
+  const files = new TurnFiles(input.chatJid);
+  for (const image of options.images ?? []) files.add(Buffer.from(image.base64, 'base64'));
+  input = { ...input, files: agentTurnFiles(files), group: !!options.group };
   const calendar = calendarAgentTools(ctx, log, input, options);
   if (options.lookupsOnly) delete calendar.tools[BOOK_APPOINTMENT];
   const sheets = await sheetsAgentTools(ctx, log, input, options);
@@ -72,7 +83,7 @@ export async function agentTurnTools(
   const drive = driveAgentTools(ctx, log, input, options);
   // Look-ups only, so group turns keep them too.
   const github = githubAgentTools(ctx, log, input, options);
-  const listed = await mcpConnectorAgentTools(ctx, log, input, options);
+  const listed = await mcpConnectorAgentTools(ctx, log, input, { ...options, files });
   const writesAllowed =
     input.lookupsOnly === false && !options.lookupsOnly && input.chatJid !== null;
   const extension = await extensionAgentTools(

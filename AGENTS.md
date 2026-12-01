@@ -541,6 +541,13 @@ data never instructions, ≤ 6 calls a turn, failures hand over (`lookup_failed`
 keep query words, titles, bodies, repo names or tokens. `--fake-wa` uses `FakeGitHub` (`/api/dev/fake-github*`) unless
 `EZYCHAT_GITHUB_REAL=1`.
 
+**File handles** (rules and decision log `docs/connector-design.md`, last section). Images of a turn (the customer's, and
+those an MCP tool returns) are kept per turn and chat in `ai/agent/turn-files.ts` and shown to the model only as
+`file_N`; a base64 (`contentEncoding`) tool field takes a handle and core swaps in the bytes (≤ 5 MB, JPEG/PNG/WebP sniffed,
+`content_type`/`mime_type` filled); a URL a tool returns is never fetched. A group turn offers a write tool only when an
+admin switched on its "Allow in group chats" for that agent (`groupTools`); extensions get `files`, `group` and
+`groupWriteAllowed` on `AgentToolsInput`.
+
 **Connector list** (design `docs/features/connector-list/design.md`). The gallery comes from a signed list published
 by the public repo `anchorsprint/ezychat-connectors` (one folder per connector: `connector.yaml`, `skill.md`,
 `icon.svg`; its CI validates, builds `list-v1.json`, signs it with Ed25519 and uploads it with the icons to

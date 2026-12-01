@@ -1526,7 +1526,7 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
   `packages/wa/src/baileys/*.test.ts` (`rg "vi.mock\('baileys'" packages/wa`): an unmocked helper reaches the real
   network in CI and the tests fail or pass by luck. Run the whole `packages/wa/src/baileys` folder, not only the new test.
 - Diagnose a real link failure in a Dev Build without `--fake-wa` (`tsx packages/server/src/cli.ts --mode dev --data
-  <temp> --port <free> --web-dist apps/web/dist`): both `D:\dev\test-env\*\start.ps1` run fake WhatsApp only, and an
+<temp> --port <free> --web-dist apps/web/dist`): both `D:\dev\test-env\*\start.ps1` run fake WhatsApp only, and an
   installed service's log (`C:\ProgramData\<app>`) is closed to the user account.
 - A Baileys socket can hang after a reconnect with no open, no close and no error (1 h 45 min on a live service):
   every connect attempt needs an adapter-level limit (`CONNECT_ATTEMPT_TIMEOUT_MS`) that closes it and reconnects,
@@ -1626,6 +1626,9 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
   phone's video limit is unpublished: measure it in a Dev Build before coding a value.
 
 ## AI sales agent
+
+- A model never carries file bytes: give it opaque per-turn handles (`ai/agent/turn-files.ts`), keep the bytes in a store made per `agentTurnTools` call, and check chat, size and sniffed type when a handle comes back. Never fetch a URL a tool returns, and fill a file's type only from schema markers (`contentEncoding`, `contentMediaType`, sibling `content_type`/`mime_type`), never from property-name guesses.
+- A new per-tool field on connector agent settings must be kept by the writer that rebuilds `tools_json` (`putAgentSettings`), or the next save of another field silently drops it; and an input-typed zod default (`groupTools`) makes older callers' types fail, so type the writer's body with the optional field.
 
 - A prompt fact like "Today is <date>" is not the clock: any AI that plans times (scheduled tasks, bookings) needs the current time and the next allowed step, or it guesses (Ask Ezy offered 6:00 PM for "1 min later").
 - A read tool the assistant needs to explain the app's own actions (which scheduled task sent a message) belongs in the normal Ask Ezy turn, not only the setup turn, and the message reader must name the sender kind (`scheduledTask`); otherwise Ezy answers "why was this sent" with a guess.

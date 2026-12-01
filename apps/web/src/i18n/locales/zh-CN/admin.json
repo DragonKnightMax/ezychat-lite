@@ -2140,6 +2140,8 @@
       "agentHint": "{{agent}} 可以用此连接器做什么，以及它遵守的设置。",
       "toolsTitle": "{{agent}} 可以做什么",
       "toolsNote": "会更改数据的工具默认关闭。查询工具默认开启。",
+      "groupTool": "允许在群聊中使用",
+      "groupToolHint": "关闭：此工具仅用于一对一聊天。开启：AI 在 WhatsApp 群里回答时也可使用。",
       "choose": "请选择",
       "choicesError": "无法加载选项。",
       "retry": "重试",
