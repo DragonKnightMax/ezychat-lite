@@ -466,6 +466,54 @@ describe('InboxesPage', () => {
     expect(within(dialog).getByTestId('inbox-qr')).toBeTruthy();
   });
 
+  it('starts a new link once for a logged-out inbox, so a QR code comes', async () => {
+    const { calls, qc } = setup({
+      list: {
+        inboxes: [SALES, { ...CATERING, status: status('logged_out') }],
+        maxInboxes: 3,
+        canAdd: true,
+      },
+      respond: (url, init) =>
+        url === '/api/inboxes/2/wa/takeover' && init?.method === 'POST'
+          ? json(status('connecting'))
+          : url === '/api/inboxes/2/hidden-chats'
+            ? json({ visible: 0, hidden: 0, number: null })
+            : undefined,
+    });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Edit · Catering' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('inbox-qr-waiting')).toBeTruthy();
+    await waitFor(() => expect(calls('POST', '/api/inboxes/2/wa/takeover')).toHaveLength(1));
+    // Still logged out after the refresh: never a second start, no loop.
+    act(() => {
+      qc.setQueryData<InboxListResponse>(qk.inboxes, {
+        inboxes: [SALES, { ...CATERING, status: status('logged_out') }],
+        maxInboxes: 3,
+        canAdd: true,
+      });
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls('POST', '/api/inboxes/2/wa/takeover')).toHaveLength(1);
+    act(() => {
+      qc.setQueryData<InboxListResponse>(qk.inboxes, {
+        inboxes: [SALES, { ...CATERING, status: status('qr', 'QR-CATERING') }],
+        maxInboxes: 3,
+        canAdd: true,
+      });
+    });
+    expect(await within(dialog).findByLabelText('WhatsApp link QR code')).toBeTruthy();
+  });
+
+  it('never starts a link for an inbox that is not logged out', async () => {
+    const { calls } = setup({
+      list: { inboxes: [SALES, CATERING], maxInboxes: 3, canAdd: true },
+    });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Edit · Catering' }));
+    expect(await screen.findByLabelText('WhatsApp link QR code')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls('POST', '/api/inboxes/2/wa/takeover')).toHaveLength(0);
+  });
+
   it('shows the error of a failed relink and offers Take over when opened elsewhere', async () => {
     const { calls, user } = setup({
       list: {

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.92] - 2026-12-01
+
+### Fixed
+
+- **A logged-out inbox shows a new QR code again.** After a Log out, or when the phone removed the device, Admin → Inboxes waited for a QR code that never came. Opening the inbox now starts a new link by itself.
+
 ## [0.1.91] - 2026-12-01
 
 ### Fixed

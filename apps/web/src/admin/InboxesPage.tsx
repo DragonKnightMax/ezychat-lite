@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Cable, Inbox as InboxIcon, Plus, Smartphone } from 'lucide-react';
@@ -835,6 +835,22 @@ function InboxLink({ inbox, justCreated }: Readonly<{ inbox: Inbox; justCreated:
   }, [connected, relinking, unlinked]);
 
   const showQr = relinking || (!connected && (justCreated || card.needsLink));
+
+  /**
+   * A logged-out inbox has no connection (Log out, or the phone removed the device), so no QR code
+   * would ever come: start a fresh link once when the QR panel shows it. `takeover` only reconnects.
+   */
+  const linkStarted = useRef(false);
+  const { mutate: startLink, isPending: startingLink } = action;
+  useEffect(() => {
+    if (status.state !== 'logged_out') {
+      linkStarted.current = false;
+      return;
+    }
+    if (!showQr || relinking || startingLink || linkStarted.current) return;
+    linkStarted.current = true;
+    startLink('takeover');
+  }, [status.state, showQr, relinking, startingLink, startLink]);
 
   return (
     <div className="flex min-w-0 flex-col gap-4">

@@ -1531,6 +1531,8 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
 - A Baileys socket can hang after a reconnect with no open, no close and no error (1 h 45 min on a live service):
   every connect attempt needs an adapter-level limit (`CONNECT_ATTEMPT_TIMEOUT_MS`) that closes it and reconnects,
   cleared on open, QR, close and every stop. Never let it run while a QR or pairing code waits for a person.
+- A `logged_out` adapter is stopped (no socket): a screen that shows "Waiting for QR code" for it must start a
+  link (`takeover`/`connect`) itself, or the QR never comes (Admin → Inboxes did not, 2026-12-01).
 - Baileys reports every stream error it does not know (e.g. `<ack class="status" type="media"/>`) as 500
   `badSession`: never wipe a login on one 500. Reconnect with the saved login and wipe only after
   `BAD_SESSION_WIPE_AFTER` 500 closes in a row without an open (both live numbers needed a QR on 2026-12-01).
