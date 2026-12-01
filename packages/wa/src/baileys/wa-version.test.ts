@@ -92,6 +92,75 @@ describe('createWaVersionSource', () => {
   });
 });
 
+describe('createWaVersionSource: refused versions and the GitHub fallback', () => {
+  it('force skips the cache (WhatsApp refused the version with 405)', async () => {
+    const fetchLatest = vi
+      .fn()
+      .mockResolvedValueOnce({ version: V })
+      .mockResolvedValueOnce({ version: [2, 3000, 99] as WaVersion });
+    const src = createWaVersionSource({ fetchLatest });
+    await src.refresh();
+    expect(await src.refresh()).toEqual({ version: V });
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+    expect(await src.refresh({ force: true })).toEqual({ version: [2, 3000, 99] });
+    expect(fetchLatest).toHaveBeenCalledTimes(2);
+  });
+
+  it('never lets the GitHub fallback replace a version already known, and asks again soon', async () => {
+    let t = 0;
+    const fetchLatest = vi
+      .fn()
+      .mockResolvedValueOnce({ version: V })
+      .mockResolvedValueOnce({ version: [2, 3000, 1] as WaVersion, fallback: true })
+      .mockResolvedValueOnce({ version: [2, 3000, 5] as WaVersion });
+    const src = createWaVersionSource({
+      fetchLatest,
+      ttlMs: 1_000,
+      failureTtlMs: 100,
+      now: () => t,
+    });
+    await src.refresh();
+    t = 2_000;
+    expect(await src.refresh()).toEqual({ version: V });
+    expect(src.current()).toEqual(V);
+    t = 2_050;
+    await src.refresh();
+    expect(fetchLatest).toHaveBeenCalledTimes(2); // within the short retry time
+    t = 2_200;
+    expect(await src.refresh()).toEqual({ version: [2, 3000, 5] });
+  });
+
+  it('after a refusal (force) takes a different GitHub fallback, but never the refused one again', async () => {
+    const fetchLatest = vi
+      .fn()
+      .mockResolvedValueOnce({ version: V })
+      .mockResolvedValueOnce({ version: V, fallback: true })
+      .mockResolvedValueOnce({ version: [2, 3000, 8] as WaVersion, fallback: true });
+    const src = createWaVersionSource({ fetchLatest });
+    await src.refresh();
+    expect(await src.refresh({ force: true })).toEqual({ version: V });
+    expect(await src.refresh({ force: true })).toEqual({ version: [2, 3000, 8] });
+    expect(src.current()).toEqual([2, 3000, 8]);
+  });
+
+  it('takes the GitHub fallback when nothing is known yet, but asks again soon', async () => {
+    let t = 0;
+    const fetchLatest = vi
+      .fn()
+      .mockResolvedValueOnce({ version: V, fallback: true })
+      .mockResolvedValueOnce({ version: [2, 3000, 5] as WaVersion });
+    const src = createWaVersionSource({
+      fetchLatest,
+      ttlMs: 10_000,
+      failureTtlMs: 100,
+      now: () => t,
+    });
+    expect(await src.refresh()).toEqual({ version: V });
+    t = 200;
+    expect(await src.refresh()).toEqual({ version: [2, 3000, 5] });
+  });
+});
+
 describe('fetchNewestWaVersion', () => {
   const WEB: WaVersion = [2, 3000, 1056616254];
   const GITHUB: WaVersion = [2, 3000, 1043857760];
@@ -115,6 +184,7 @@ describe('fetchNewestWaVersion', () => {
       }),
     ).toEqual({
       version: GITHUB,
+      fallback: true,
     });
     expect(
       await fetchNewestWaVersion({
@@ -123,7 +193,7 @@ describe('fetchNewestWaVersion', () => {
         },
         baileys,
       }),
-    ).toEqual({ version: GITHUB });
+    ).toEqual({ version: GITHUB, fallback: true });
   });
 
   it('falls back when the WhatsApp Web page hangs or answers no version', async () => {
@@ -133,12 +203,12 @@ describe('fetchNewestWaVersion', () => {
       baileys,
       waWebTimeoutMs: 5,
     });
-    expect(hang).toEqual({ version: GITHUB });
+    expect(hang).toEqual({ version: GITHUB, fallback: true });
     const bad = await fetchNewestWaVersion({
       waWeb: async () => ({ version: [2, 3000], isLatest: true }),
       baileys,
     });
-    expect(bad).toEqual({ version: GITHUB });
+    expect(bad).toEqual({ version: GITHUB, fallback: true });
   });
 
   it('rejects when neither lookup gives a version, so the source keeps the last one', async () => {

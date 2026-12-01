@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { VERSION_REFUSED_GUARD_MS } from '../src/routes/wa.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { WaIncomingMessage } from '@ezychat/wa';
+import { WA_ERROR, type WaIncomingMessage } from '@ezychat/wa';
 import { makeTestApp, type TestApp } from './helpers.js';
 import { authHeaders, createUserAndLogin } from './auth-helpers.js';
 
@@ -217,6 +218,89 @@ describe('wa control', () => {
       }>
     ).map((r) => r.action);
     expect(actions).toEqual(expect.arrayContaining(['wa.logout', 'wa.relink', 'wa.takeover']));
+  });
+
+  it('the version-refused guard lifts after 15 minutes, so the admin is never stuck', async () => {
+    t = await makeTestApp();
+    const admin = await createUserAndLogin(t, { role: 'admin' });
+    const h = authHeaders(admin.cookie);
+    t.wa.simulateStatus({ state: 'connecting', lastError: WA_ERROR.versionRefused });
+    const now = vi.spyOn(Date, 'now');
+    const t0 = Date.now();
+    now.mockReturnValue(t0);
+    expect(
+      (await t.app.inject({ method: 'POST', url: '/api/wa/relink', headers: h })).statusCode,
+    ).toBe(409);
+    now.mockReturnValue(t0 + VERSION_REFUSED_GUARD_MS - 1);
+    expect(
+      (await t.app.inject({ method: 'POST', url: '/api/wa/relink', headers: h })).statusCode,
+    ).toBe(409);
+    now.mockReturnValue(t0 + VERSION_REFUSED_GUARD_MS + 1);
+    const late = await t.app.inject({ method: 'POST', url: '/api/wa/relink', headers: h });
+    now.mockRestore();
+    expect(late.statusCode).toBe(200);
+  });
+
+  it('relink is refused while WhatsApp refuses the app version, unless forced', async () => {
+    t = await makeTestApp();
+    const admin = await createUserAndLogin(t, { role: 'admin' });
+    const h = authHeaders(admin.cookie);
+    t.wa.simulateStatus({ state: 'connecting', lastError: WA_ERROR.versionRefused });
+
+    const refused = await t.app.inject({ method: 'POST', url: '/api/wa/relink', headers: h });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.code).toBe('version_refused');
+    expect(refused.json().error.message).toMatch(/refusing this app version/);
+    // nothing happened: still connecting, never logged out, no audit row
+    expect(t.wa.status.state).toBe('connecting');
+    const relinks = () =>
+      t!.ctx.db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'wa.relink'").get() as {
+        n: number;
+      };
+    expect(relinks().n).toBe(0);
+
+    const notForced = await t.app.inject({
+      method: 'POST',
+      url: '/api/wa/relink',
+      headers: h,
+      payload: { force: false },
+    });
+    expect(notForced.statusCode).toBe(409);
+
+    const bad = await t.app.inject({
+      method: 'POST',
+      url: '/api/wa/relink',
+      headers: h,
+      payload: { force: 'yes' },
+    });
+    expect(bad.statusCode).toBe(400);
+
+    const forced = await t.app.inject({
+      method: 'POST',
+      url: '/api/wa/relink',
+      headers: h,
+      payload: { force: true },
+    });
+    expect(forced.statusCode).toBe(200);
+    expect(t.wa.status.state).toBe('open');
+    expect(relinks().n).toBe(1);
+  });
+
+  it('relink of another inbox checks that inbox’s own status', async () => {
+    t = await makeTestApp();
+    const admin = await createUserAndLogin(t, { role: 'admin' });
+    const h = authHeaders(admin.cookie);
+    // another error does not block a relink
+    t.wa.simulateStatus({ state: 'connecting', lastError: WA_ERROR.qrExpired });
+    const ok = await t.app.inject({ method: 'POST', url: '/api/inboxes/1/wa/relink', headers: h });
+    expect(ok.statusCode).toBe(200);
+    t.wa.simulateStatus({ state: 'connecting', lastError: WA_ERROR.versionRefused });
+    const refused = await t.app.inject({
+      method: 'POST',
+      url: '/api/inboxes/1/wa/relink',
+      headers: h,
+    });
+    expect(refused.statusCode).toBe(409);
   });
 
   it('pairing code: admin-only, returns the code, rejects when already linked', async () => {

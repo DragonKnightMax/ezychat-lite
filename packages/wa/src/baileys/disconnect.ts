@@ -3,11 +3,13 @@
  * Numeric values mirror Baileys' `DisconnectReason` enum; kept as literals so
  * this module stays pure and cheap to test.
  */
-export type DisconnectAction = 'reconnect' | 'logged_out' | 'replaced' | 'bad_session' | 'blocked';
+export type DisconnectAction = 'reconnect' | 'logged_out' | 'replaced' | 'blocked';
 
 export const DisconnectCode = {
   loggedOut: 401,
   forbidden: 403,
+  /** WhatsApp refused the announced WhatsApp Web version (or the login), before any QR. */
+  connectionFailure: 405,
   timedOut: 408, // also connectionLost
   multideviceMismatch: 411,
   connectionClosed: 428,
@@ -23,11 +25,12 @@ export function classifyDisconnect(statusCode: number | undefined): DisconnectAc
       return 'logged_out';
     case DisconnectCode.connectionReplaced:
       return 'replaced';
-    case DisconnectCode.badSession:
-      return 'bad_session';
     case DisconnectCode.forbidden:
     case DisconnectCode.multideviceMismatch:
       return 'blocked';
+    // badSession (500) too: Baileys reports every stream error it does not know (e.g.
+    // `<ack class="status" type="media"/>`) as 500 although the login is valid. A login WhatsApp
+    // really ended comes as 401, which wipes it. Never wipe on 500 (2026-12-01, 2 numbers relinked).
     // restartRequired, timedOut/connectionLost, connectionClosed, unavailableService, unknown
     default:
       return 'reconnect';

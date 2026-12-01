@@ -687,7 +687,13 @@
         "done": "Menyambung semula di sini.",
         "hint": "Sambung semula di sini dan putuskan sesi yang dibuka di tempat lain."
       }
-    }
+    },
+    "error": {
+      "qrExpired": "Kod QR telah tamat tempoh kerana tiada siapa mengimbasnya. EzyChat berhenti membuat kod baharu supaya WhatsApp tidak diminta berulang kali.",
+      "versionRefused": "WhatsApp menolak versi aplikasi ini. EzyChat sedang mendapatkan versi baharu sendiri dan akan bersambung semula dalam beberapa minit. Jangan pautkan telefon semula.",
+      "authCorrupt": "Log masuk WhatsApp yang disimpan pada komputer ini rosak. Pautkan telefon semula untuk teruskan."
+    },
+    "showNewQr": "Tunjukkan kod QR baharu"
   },
   "tunnel": {
     "title": "Akses telefon",

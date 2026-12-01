@@ -326,6 +326,18 @@ export class FakeWaAdapter extends EventEmitter implements WaAdapter {
     return structuredClone(info);
   }
 
+  async listGroupSubjects(): Promise<Array<{ jid: string; subject: string }>> {
+    if (this._status.state !== 'open') throw new WaUnavailableError();
+    return [...this.groups.values()].flatMap((g) => {
+      const subject = g.name?.trim();
+      return subject ? [{ jid: g.jid, subject }] : [];
+    });
+  }
+
+  async resyncContacts(): Promise<void> {
+    if (this._status.state !== 'open') throw new WaUnavailableError();
+  }
+
   async getAbout(jid: string): Promise<string | null> {
     if (this._status.state !== 'open') throw new WaUnavailableError();
     this.aboutCalls.push(jid);

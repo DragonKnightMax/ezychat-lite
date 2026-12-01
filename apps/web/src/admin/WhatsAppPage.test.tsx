@@ -8,11 +8,12 @@ const hooks = vi.hoisted(() => ({
   wa: {} as WaStatus,
   hidden: undefined as HiddenChatsInfo | undefined,
   hiddenArgs: [] as unknown[],
+  mutate: vi.fn(),
 }));
 vi.mock('../api/queries', () => ({
   PRIMARY_INBOX_ID: 1,
   useWaStatus: () => ({ data: hooks.wa, isPending: false, isError: false }),
-  useWaAction: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null }),
+  useWaAction: () => ({ mutate: hooks.mutate, reset: vi.fn(), isPending: false, error: null }),
 }));
 vi.mock('../api/chat-hide', () => ({
   useHiddenChats: (...args: unknown[]) => {
@@ -134,4 +135,33 @@ it('uses the one-chat sentence for a single chat', async () => {
       'Its 1 chat will be hidden. Link the same number again to show it, if it is still on the phone.',
     ),
   ).toBeTruthy();
+});
+
+it('says in plain words that the QR expired and shows a new one only when asked', async () => {
+  hooks.wa = { state: 'disconnected', qr: null, me: null, lastError: 'qr_expired' } as WaStatus;
+  hooks.mutate.mockClear();
+  render(<WhatsAppPage />);
+  expect(screen.getByText(/The QR code expired because nobody scanned it/)).toBeTruthy();
+  expect(hooks.mutate).not.toHaveBeenCalled();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Show a new QR code' }));
+  expect(hooks.mutate).toHaveBeenCalledWith('takeover');
+});
+
+it('explains a refused WhatsApp version instead of showing the code', () => {
+  hooks.wa = { state: 'connecting', qr: null, me: null, lastError: 'version_refused' } as WaStatus;
+  render(<WhatsAppPage />);
+  expect(screen.getByText(/WhatsApp is refusing this app version/)).toBeTruthy();
+  expect(screen.queryByText('version_refused')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Show a new QR code' })).toBeNull();
+});
+
+it('shows an unknown error as sent', () => {
+  hooks.wa = {
+    state: 'connecting',
+    qr: null,
+    me: null,
+    lastError: 'Connection Terminated',
+  } as WaStatus;
+  render(<WhatsAppPage />);
+  expect(screen.getByText('Connection Terminated')).toBeTruthy();
 });

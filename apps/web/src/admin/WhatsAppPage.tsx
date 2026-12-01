@@ -6,6 +6,7 @@ import type { WaState } from '@ezychat/shared';
 import { useHiddenChats } from '../api/chat-hide';
 import { PRIMARY_INBOX_ID, useWaAction, useWaStatus, type WaAction } from '../api/queries';
 import { PhoneLink } from '../wa/PhoneLink';
+import { isQrExpired, useWaErrorText } from '../wa/wa-error';
 import { Banner, EmptyState, PageHeader, StatusDot, stateTone } from '@/components/app';
 import { UpgradeNote } from '@/components/app/UpgradeEnterprise';
 import { Button } from '@/components/ui/button';
@@ -47,6 +48,7 @@ export function WhatsAppPage() {
   const action = useWaAction();
   const [pending, setPending] = useState<WaAction | null>(null);
   const { t } = useTranslation('admin');
+  const errorText = useWaErrorText();
   // Log out hides the number's chats: how many it hides, or hid (read again on every state change)
   const hidden = useHiddenChats(PRIMARY_INBOX_ID, wa.data?.state ?? '', !!wa.data);
 
@@ -101,7 +103,25 @@ export function WhatsAppPage() {
               </>
             )}
           </dl>
-          {s.lastError && s.state !== 'open' && <Banner tone="warning">{s.lastError}</Banner>}
+          {s.lastError && s.state !== 'open' && (
+            <Banner tone="warning">{errorText(s.lastError)}</Banner>
+          )}
+          {isQrExpired(s) && (
+            <div>
+              <Button
+                size="touch"
+                className="md:min-h-9"
+                disabled={action.isPending}
+                aria-busy={action.isPending || undefined}
+                onClick={() => {
+                  action.reset();
+                  action.mutate('takeover');
+                }}
+              >
+                {t('whatsapp.showNewQr')}
+              </Button>
+            </div>
+          )}
           {s.state === 'replaced' && (
             <Banner tone="danger" title={t('whatsapp.replacedTitle')}>
               {t('whatsapp.replacedBody')}

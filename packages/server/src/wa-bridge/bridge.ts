@@ -1,18 +1,20 @@
 import type { WaStatus } from '@ezychat/shared';
-import type {
-  WaAdapter,
-  WaChatInfo,
-  WaContactInfo,
-  WaContactAlias,
-  WaIncomingMessage,
-  WaMessageEdit,
-  WaMessageRevoke,
-  WaMessageStatusUpdate,
-  WaReaction,
+import {
+  WaUnavailableError,
+  type WaAdapter,
+  type WaChatInfo,
+  type WaDroppedMessage,
+  type WaContactInfo,
+  type WaContactAlias,
+  type WaIncomingMessage,
+  type WaMessageEdit,
+  type WaMessageRevoke,
+  type WaMessageStatusUpdate,
+  type WaReaction,
 } from '@ezychat/wa';
 import type { AppContext } from '../context.js';
 import { getChatHide } from '../chats/hide.js';
-import { PRIMARY_INBOX_ID } from '../inboxes/keys.js';
+import { PRIMARY_INBOX_ID, chatKey } from '../inboxes/keys.js';
 import { capabilitiesOf } from '../inboxes/types.js';
 
 /**
@@ -30,6 +32,44 @@ import { capabilitiesOf } from '../inboxes/types.js';
  */
 export const HELD_EVENTS_MAX = 50_000;
 
+/** After a link opens, group names are read from WhatsApp after this delay … */
+export const GROUP_NAMES_DELAY_MS = 20_000;
+/** … and at most once in this time per inbox (reconnects come in bursts). */
+export const GROUP_NAMES_EVERY_MS = 30 * 60_000;
+/** After a link opens, WhatsApp's contact names are fetched again once per number, after this delay … */
+export const CONTACTS_RESYNC_DELAY_MS = 30_000;
+/** … and a failed try is not repeated within this time. */
+export const CONTACTS_RESYNC_RETRY_MS = 24 * 60 * 60_000;
+
+/** Setting that marks an inbox whose linked number had its contact names fetched again. */
+export const contactsSyncedKey = (inboxId: number) => `wa_contacts_synced:${inboxId}`;
+
+/** Address kind of a JID for logs: never its digits. */
+export function jidKind(jid: string | null | undefined): string {
+  if (!jid) return 'other';
+  if (jid.endsWith('@g.us')) return 'group';
+  if (jid.endsWith('@lid')) return 'lid';
+  if (jid.endsWith('@s.whatsapp.net')) return 'direct';
+  return 'other';
+}
+
+/**
+ * Times of the last group-name refresh and contacts resync try per inbox, kept per app (not per
+ * bridge, which is attached again when an inbox's connection is replaced).
+ */
+const lastRuns = new WeakMap<
+  AppContext,
+  { groupNames: Map<number, number>; contacts: Map<number, number> }
+>();
+function runsOf(ctx: AppContext) {
+  let runs = lastRuns.get(ctx);
+  if (!runs) {
+    runs = { groupNames: new Map(), contacts: new Map() };
+    lastRuns.set(ctx, runs);
+  }
+  return runs;
+}
+
 export function attachWaBridge(
   ctx: AppContext,
   inboxId: number = PRIMARY_INBOX_ID,
@@ -45,6 +85,7 @@ export function attachWaBridge(
     : ctx.log.child({ mod: 'wa-bridge', inboxId });
   let detached = false;
   let connectionGeneration = 0;
+  const runs = runsOf(ctx);
 
   const restoreContactAliases = () => {
     const generation = ++connectionGeneration;
@@ -65,13 +106,108 @@ export function attachWaBridge(
     })();
   };
 
+  /** The next link (or the new number) fetches WhatsApp's contact names again. */
+  const forgetContactsSync = () => {
+    runs.contacts.delete(inboxId);
+    try {
+      ctx.settings.set(contactsSyncedKey(inboxId), undefined);
+    } catch (err) {
+      log.warn({ err }, 'contacts resync marker not cleared');
+    }
+  };
+
+  /** Timers of this connection (group names, contacts resync): cancelled when it drops or detaches. */
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const later = (fn: () => void, ms: number) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      fn();
+    }, ms);
+    timer.unref?.();
+    timers.add(timer);
+  };
+  const cancelTimers = () => {
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
+  };
+  const stillOpen = (generation: number) =>
+    !detached && generation === connectionGeneration && wa.status.state === 'open';
+
+  /**
+   * Group names WhatsApp has now, written over a stored group chat's name when they differ (a rename
+   * made while the app was off never arrives as an event). Never creates a chat for an unknown group.
+   */
+  const refreshGroupNames = (generation: number) => {
+    const list = wa.listGroupSubjects?.bind(wa);
+    if (!list) return;
+    const last = runs.groupNames.get(inboxId);
+    if (last !== undefined && Date.now() - last < GROUP_NAMES_EVERY_MS) return;
+    later(() => {
+      if (!stillOpen(generation)) return;
+      runs.groupNames.set(inboxId, Date.now());
+      void (async () => {
+        try {
+          const subjects = await list();
+          if (!stillOpen(generation)) return;
+          let changed = 0;
+          ctx.db.transaction(() => {
+            for (const { jid, subject } of subjects) {
+              const name = subject?.trim();
+              if (!name || jidKind(jid) !== 'group') continue;
+              // chats.get never returns a hidden chat, so the number before a relink is never touched.
+              const chat = chats.get(chatKey(inboxId, jid));
+              if (chat?.type !== 'group' || chat.name === name) continue;
+              chats.upsertFromWa({ jid, type: 'group', name }, inboxId);
+              changed++;
+            }
+          })();
+          log.info({ inboxId, checked: subjects.length, changed }, 'group names refreshed');
+        } catch (err) {
+          if (err instanceof WaUnavailableError) return;
+          log.warn({ inboxId, errName: (err as Error)?.name }, 'group names not refreshed');
+        }
+      })();
+    }, GROUP_NAMES_DELAY_MS);
+  };
+
+  /**
+   * WhatsApp's contact names fetched once per linked number (a link that missed the first contact
+   * sync otherwise shows numbers for good); a failed try waits a day, a dropped connection retries.
+   */
+  const resyncContactsOnce = (generation: number) => {
+    const resync = wa.resyncContacts?.bind(wa);
+    if (!resync) return;
+    if (ctx.settings.get<unknown>(contactsSyncedKey(inboxId), null) !== null) return;
+    const last = runs.contacts.get(inboxId);
+    if (last !== undefined && Date.now() - last < CONTACTS_RESYNC_RETRY_MS) return;
+    later(() => {
+      if (!stillOpen(generation)) return;
+      const started = Date.now();
+      runs.contacts.set(inboxId, started);
+      void (async () => {
+        try {
+          await resync();
+          ctx.settings.set(contactsSyncedKey(inboxId), started);
+          log.info({ inboxId, ms: Date.now() - started }, 'contacts resynced');
+        } catch (err) {
+          // not connected any more: the next open tries again
+          if (err instanceof WaUnavailableError) runs.contacts.delete(inboxId);
+          log.warn({ inboxId, errName: (err as Error)?.name }, 'contacts resync failed');
+        }
+      })();
+    }, CONTACTS_RESYNC_DELAY_MS);
+  };
+
   /** Remembers the inbox's own number, so alias learning ignores it after an unlink too. */
   const rememberOwnJid = (s: WaStatus) => {
     const jid = s.me?.jid;
     if (!jid) return;
     try {
       const row = ctx.inboxes.repo.get(inboxId);
-      if (row && row.own_jid !== jid) ctx.inboxes.repo.setOwnJid(inboxId, jid);
+      if (row && row.own_jid !== jid) {
+        ctx.inboxes.repo.setOwnJid(inboxId, jid);
+        forgetContactsSync(); // another number: its contact names are fetched again
+      }
     } catch (err) {
       log.warn({ err }, 'own number not saved');
     }
@@ -157,6 +293,8 @@ export function attachWaBridge(
     rememberOwnJid(wa.status);
     messages.queueFor(inboxId).onConnected();
     restoreContactAliases();
+    refreshGroupNames(connectionGeneration);
+    resyncContactsOnce(connectionGeneration);
   };
 
   const onMessage = (m: WaIncomingMessage, meta: { source: 'live' | 'history' }) =>
@@ -225,6 +363,13 @@ export function attachWaBridge(
       log.error({ err }, 'contact aliases upsert failed');
     }
   };
+  /** Diagnostics only: ids, reason and kinds, never the chat's digits or any text. */
+  const onDropped = (d: WaDroppedMessage) => {
+    log.warn(
+      { inboxId, id: d.id, reason: d.reason, detail: d.detail, kind: d.kind ?? jidKind(d.chatJid) },
+      'wa message dropped',
+    );
+  };
   let prev: WaStatus = wa.status;
   const onStatus = (s: WaStatus) => {
     const before = prev;
@@ -235,8 +380,14 @@ export function attachWaBridge(
     }
     ctx.bus.emit('inbox:status', { inboxId, status: s });
     if (s.state === 'open' && before.state !== 'open') onConnected();
-    else if (s.state !== 'open') connectionGeneration++;
-    if (s.state === 'logged_out' && before.state !== 'logged_out') hideOnLogout(before);
+    else if (s.state !== 'open') {
+      connectionGeneration++;
+      cancelTimers();
+    }
+    if (s.state === 'logged_out' && before.state !== 'logged_out') {
+      hideOnLogout(before);
+      if (capabilitiesOf(wa).qrLink) forgetContactsSync();
+    }
   };
 
   if (primary) ctx.services.waStatus = wa.status;
@@ -249,12 +400,14 @@ export function attachWaBridge(
   wa.on('contacts', onContacts);
   wa.on('contactAliases', onContactAliases);
   wa.on('status', onStatus);
+  wa.on('messageDropped', onDropped);
   if (wa.status.state === 'open') onConnected();
 
   return () => {
     detached = true;
     connectionGeneration++;
     held.length = 0;
+    cancelTimers();
     wa.off('message', onMessage);
     wa.off('reaction', onReaction);
     wa.off('messageEdited', onEdited);
@@ -264,5 +417,6 @@ export function attachWaBridge(
     wa.off('contacts', onContacts);
     wa.off('contactAliases', onContactAliases);
     wa.off('status', onStatus);
+    wa.off('messageDropped', onDropped);
   };
 }

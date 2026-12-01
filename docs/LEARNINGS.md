@@ -1534,8 +1534,18 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
 - A `logged_out` adapter is stopped (no socket): a screen that shows "Waiting for QR code" for it must start a
   link (`takeover`/`connect`) itself, or the QR never comes (Admin → Inboxes did not, 2026-12-01).
 - Baileys reports every stream error it does not know (e.g. `<ack class="status" type="media"/>`) as 500
-  `badSession`: never wipe a login on one 500. Reconnect with the saved login and wipe only after
-  `BAD_SESSION_WIPE_AFTER` 500 closes in a row without an open (both live numbers needed a QR on 2026-12-01).
+  `badSession`: never wipe a login on 500 (Cloud's rule). Only 401 ends a login, and it backs up first (last 3 kept).
+- A 405 "Connection Failure" before any QR is a refused WhatsApp Web version: look the version up again with
+  `refresh({ force: true })` before the next attempt, and never let Baileys' GitHub fallback replace a known version
+  (2026-12-01: 4 h down on 3 numbers until a restart; the admin's Link again then wiped a valid login).
+- `connect()` must retry an `open()` that throws before any socket (auth folder locked): otherwise the inbox stays
+  "connecting" with no timer.
+- Never regenerate QR codes forever: after `QR_EXPIRED_STOP_AFTER` unscanned expiries the adapter stops
+  (`lastError: 'qr_expired'`) and a person asks for a new one; never auto-restart that state (ban risk).
+- Baileys' `useMultiFileAuthState` writes in place and turns a corrupt `creds.json` into a new identity: Lite uses
+  `file-auth-state.ts` (temp + fsync + rename, `creds.json.prev`, `AUTH_CREDS_CORRUPT` instead of new creds).
+- Show adapter `lastError` codes (`WA_ERROR`) through `wa/wa-error.ts`, never raw, and add new codes there in en/ms/zh-CN.
+- libsignal prints session keys with `console.info`; `signal-log-guard.ts` drops those lines (service stdout is kept).
 - A WhatsApp ERROR ack is not proof a message was not sent: in a group it is one ack for the whole message even when
   only some members' devices failed. A later delivered/read receipt overrides it, and a Retry of a message that has a
   WhatsApp id re-sends under that same id (`WaSendOptions.messageId`), never a new one: a new id is a second copy.

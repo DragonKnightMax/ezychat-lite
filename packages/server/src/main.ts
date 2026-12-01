@@ -14,6 +14,7 @@ import { migrateExtension } from './db/extension-migrate.js';
 import { validateEdition, validateExtensions, type ServerExtension } from './extensions.js';
 import { acquireLock } from './lock.js';
 import { startKeepAwake } from './keep-awake.js';
+import { startEventLoopMonitor } from './event-loop-monitor.js';
 import { createLogger } from './logger.js';
 import { InboxConnections, defaultAdapterFactory } from './inboxes/connections.js';
 import { PRIMARY_INBOX_ID } from './inboxes/keys.js';
@@ -233,6 +234,7 @@ export async function startServer(
     'server listening',
   );
   const realtime = attachRealtime(app.server, ctx);
+  const loopMonitor = startEventLoopMonitor({ log: log.child({ mod: 'server' }) });
 
   // every inbox connects, 500 ms apart; one failing number never blocks the others
   ctx.inboxes.connections
@@ -243,6 +245,7 @@ export async function startServer(
   const close = (): Promise<void> => {
     closing ??= (async () => {
       log.info('shutting down');
+      loopMonitor.stop();
       realtime.close(); // drop websocket clients first so the HTTP server can close
       try {
         await app.close();

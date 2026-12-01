@@ -268,7 +268,40 @@ export interface WaAdapterEvents {
   contactAliases: [WaContactAlias[]];
   /** A group's members or settings changed; cached member lists for it are stale. */
   groupChanged: [{ groupJid: string }];
+  /** A live message from someone else that could not become an inbox message (diagnostics only). */
+  messageDropped: [WaDroppedMessage];
 }
+
+/** Why a received message was not turned into an inbox message. Ids and kinds only, never text. */
+export interface WaDroppedMessage {
+  /** The provider message id. */
+  id: string;
+  chatJid: string;
+  /**
+   * `ciphertext`: could not be decrypted on this link; `unsupported`: a kind the inbox does not show;
+   * `empty`: no content; `chat_kind`: an address the inbox ignores.
+   */
+  reason: 'ciphertext' | 'unsupported' | 'empty' | 'chat_kind';
+  /** ciphertext: `missing_keys` | `no_message` | `other`; unsupported: the content field names. */
+  detail?: string;
+  /** Address kind of the chat: phone, lid, hosted, hosted_lid, group, other. */
+  kind?: string;
+  source: 'live' | 'history';
+}
+
+/** `WaStatus.lastError` values the adapter sets for states the app explains to a person. */
+export const WA_ERROR = {
+  qrExpired: 'qr_expired',
+  versionRefused: 'version_refused',
+  /** The saved login files (and their previous copy) cannot be read: link again. */
+  authCorrupt: 'auth_corrupt',
+} as const;
+
+/**
+ * Closes of an unscanned QR code (one QR session ends after several codes) before the adapter stops
+ * asking WhatsApp for new codes: a link nobody scans must not register again and again.
+ */
+export const QR_EXPIRED_STOP_AFTER = 3;
 
 /**
  * Saved copy of a quoted message (from the database). The adapter's live message cache is small and
@@ -529,6 +562,13 @@ export interface WaAdapter {
   getProfilePicture(jid: string): Promise<string | null>;
   /** Members and details of a group this number belongs to. Throws WaUnavailableError when offline. */
   getGroupInfo(groupJid: string): Promise<WaGroupInfo>;
+  /** Subjects of every group this number is in (one query), blank subjects left out. Throws WaUnavailableError offline. */
+  listGroupSubjects?(): Promise<Array<{ jid: string; subject: string }>>;
+  /**
+   * Ask WhatsApp again for the contact names collection (resolves once its `contacts` events were emitted).
+   * Throws WaUnavailableError offline.
+   */
+  resyncContacts?(): Promise<void>;
   // ---- group management (each gated by `capabilities.groupAdmin`; all throw WaUnavailableError
   // offline, change only groups the linked number is admin of, and emit nothing themselves:
   // WhatsApp's own group notifications raise `groupChanged`) ----

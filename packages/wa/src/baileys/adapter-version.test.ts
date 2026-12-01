@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Baileys from 'baileys';
-import { BaileysAdapter } from './adapter.js';
+import type { BaileysAdapter as BaileysAdapterClass } from './adapter.js';
 
 const socketFactory = vi.hoisted(() => vi.fn());
 const fetchLatest = vi.hoisted(() => vi.fn());
@@ -12,6 +12,18 @@ vi.mock('baileys', async (importOriginal) => ({
   fetchLatestWaWebVersion: fetchWaWeb,
   makeWASocket: socketFactory,
 }));
+
+// The looked-up version is one per process: every test gets a fresh adapter module.
+let BaileysAdapter: typeof BaileysAdapterClass;
+let FIRST_VERSION_WAIT_MS: number;
+beforeEach(async () => {
+  vi.resetModules();
+  socketFactory.mockReset();
+  fetchLatest.mockReset();
+  fetchWaWeb.mockReset();
+  ({ BaileysAdapter, FIRST_VERSION_WAIT_MS } = await import('./adapter.js'));
+});
+afterEach(() => vi.useRealTimers());
 
 function adapter() {
   const a = new BaileysAdapter({ authDir: 'unused-auth-dir', historyDays: 0 });
@@ -29,19 +41,11 @@ function adapter() {
 }
 
 describe('BaileysAdapter WhatsApp Web version', () => {
-  it('opens the socket at once while the version lookup hangs, then uses the version WhatsApp Web reports', async () => {
-    let answer!: (v: { version: [number, number, number]; isLatest: boolean }) => void;
-    fetchWaWeb.mockReturnValueOnce(new Promise((r) => (answer = r)));
-
+  it('the first connect waits for the lookup and announces the version WhatsApp Web reports; later connects reuse it', async () => {
+    fetchWaWeb.mockResolvedValueOnce({ version: [2, 3000, 7], isLatest: true });
     const first = adapter();
     await first.connect();
-    expect(socketFactory).toHaveBeenCalledTimes(1);
-    expect(socketFactory.mock.calls[0]![0]).not.toHaveProperty('version');
-    expect(first.status.state).toBe('connecting');
-
-    answer({ version: [2, 3000, 7], isLatest: true });
-    await vi.waitFor(() => expect(fetchWaWeb).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setImmediate(r));
+    expect(socketFactory.mock.calls[0]![0]).toMatchObject({ version: [2, 3000, 7] });
 
     const second = adapter();
     await second.connect();
@@ -50,5 +54,21 @@ describe('BaileysAdapter WhatsApp Web version', () => {
     expect(fetchLatest).not.toHaveBeenCalled(); // WhatsApp Web's page answered: no GitHub fallback
     await first.disconnect();
     await second.disconnect();
+  });
+
+  it('the first connect waits at most FIRST_VERSION_WAIT_MS for a hanging lookup, then uses the bundled version', async () => {
+    vi.useFakeTimers();
+    fetchWaWeb.mockReturnValueOnce(new Promise(() => {}));
+    fetchLatest.mockReturnValueOnce(new Promise(() => {}));
+    const a = adapter();
+    const connecting = a.connect();
+    await vi.advanceTimersByTimeAsync(FIRST_VERSION_WAIT_MS - 1);
+    expect(socketFactory).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await connecting;
+    expect(socketFactory).toHaveBeenCalledTimes(1);
+    expect(socketFactory.mock.calls[0]![0]).not.toHaveProperty('version');
+    expect(a.status.state).toBe('connecting');
+    await a.disconnect();
   });
 });
