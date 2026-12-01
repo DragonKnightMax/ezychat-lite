@@ -166,6 +166,12 @@ const waVersion = createWaVersionSource({
     }),
 });
 
+/** The version a connect would announce now (the WhatsApp canary uses the same one as real inboxes). */
+export const currentWaVersion = (): [number, number, number] | undefined => waVersion.current();
+/** Refreshes the shared version unless it is cached (`force`, `refused`: see `WaVersionSource`); never rejects. */
+export const refreshWaVersion = (opts?: { force?: boolean; refused?: string }) =>
+  waVersion.refresh(opts);
+
 /** Waits for `p` at most `ms` (never rejects). */
 async function boundedWait(p: Promise<unknown>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
@@ -273,6 +279,9 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
   private attempt = 0;
   /** The WhatsApp Web version the current socket announced (logged with every close). */
   private announcedVersion = 'bundled';
+  /** The same version as a triple; undefined = Baileys' bundled one. */
+  private announcedTriple: [number, number, number] | undefined;
+  private readonly onWaVersionAccepted: WaAdapterOptions['onWaVersionAccepted'];
   private reconnectTimer: NodeJS.Timeout | null = null;
   /** Ends a connect attempt that neither opens nor offers a QR code (CONNECT_ATTEMPT_TIMEOUT_MS). */
   private connectTimer: NodeJS.Timeout | null = null;
@@ -305,6 +314,8 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
     this.auth = createAuthStore(opts.authDir, opts.authStorage);
     this.historyDaysOpt = opts.historyDays;
     this.logger = opts.logger ?? pino({ level: 'silent' });
+    this.onWaVersionAccepted = opts.onWaVersionAccepted;
+    waVersion.seed(opts.initialWaVersion);
   }
 
   /** current history_days (re-read each time so a settings change applies on the next relink) */
@@ -539,6 +550,7 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
     if (!waVersion.current()) await boundedWait(lookup, FIRST_VERSION_WAIT_MS);
     const version = waVersion.current();
     this.announcedVersion = version ? version.join('.') : 'bundled';
+    this.announcedTriple = version ? [version[0], version[1], version[2]] : undefined;
 
     // disconnect(), logout() or a newer connect() happened while loading: never build a socket from
     // a login that may have been wiped meanwhile.
@@ -630,28 +642,7 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
     if (u.connection === 'connecting' && this._status.state !== 'qr') {
       this.setStatus({ state: 'connecting' });
     }
-    if (u.connection === 'open') {
-      this.clearConnectTimer();
-      this.logger.info(
-        { waVersion: this.announcedVersion, afterAttempts: this.attempt },
-        'wa connection open',
-      );
-      this.attempt = 0;
-      this.qrExpiries = 0;
-      const user = sock.user;
-      this.setStatus({
-        state: 'open',
-        qr: null,
-        lastError: null,
-        me: user
-          ? {
-              jid: jidNormalizedUser(user.id),
-              name: user.name ?? user.notify ?? null,
-              lid: user.lid ? jidNormalizedUser(user.lid) : null,
-            }
-          : null,
-      });
-    }
+    if (u.connection === 'open') this.onOpen(sock);
     if (u.connection === 'close') {
       const err = u.lastDisconnect?.error as BoomLike | undefined;
       const code = err?.output?.statusCode;
@@ -663,6 +654,38 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
       this.aliasGeneration++;
       void this.handleClose(code, message, wasQr);
     }
+  }
+
+  /** WhatsApp accepted the connect: the retry counters start again and the status carries the linked number. */
+  private onOpen(sock: WASocket): void {
+    this.clearConnectTimer();
+    this.logger.info(
+      { waVersion: this.announcedVersion, afterAttempts: this.attempt },
+      'wa connection open',
+    );
+    this.attempt = 0;
+    this.qrExpiries = 0;
+    if (this.announcedTriple) {
+      // WhatsApp accepted this version: the host saves it for the first connect after a restart.
+      try {
+        this.onWaVersionAccepted?.(this.announcedTriple);
+      } catch (err) {
+        this.logger.warn({ err }, 'saving the accepted WA version failed');
+      }
+    }
+    const user = sock.user;
+    this.setStatus({
+      state: 'open',
+      qr: null,
+      lastError: null,
+      me: user
+        ? {
+            jid: jidNormalizedUser(user.id),
+            name: user.name ?? user.notify ?? null,
+            lid: user.lid ? jidNormalizedUser(user.lid) : null,
+          }
+        : null,
+    });
   }
 
   private async handleClose(
@@ -687,12 +710,14 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
           // WhatsApp refused the announced version: look it up again (skipping the cache) before
           // the next attempt, instead of retrying a refused version for hours.
           // Force the lookup once per refused version: a 405 for another reason must not look the
-          // version up on every retry.
-          const force = this.forcedFor !== this.announcedVersion;
-          this.forcedFor = this.announcedVersion;
-          const { version, error } = await waVersion.refresh({ force });
+          // version up on every retry. A lookup that failed does not count: the next 405 forces again,
+          // else one network hiccup would leave the refused version in place until the cache runs out.
+          const refused = this.announcedVersion;
+          const force = this.forcedFor !== refused;
+          const { version, error } = await waVersion.refresh({ force, refused });
+          if (!error) this.forcedFor = refused;
           this.logger.warn(
-            { refused: this.announcedVersion, next: version?.join('.') ?? 'bundled', err: error },
+            { refused, next: version?.join('.') ?? 'bundled', err: error },
             'wa version refused, looked it up again',
           );
           if (this.stopped) return;

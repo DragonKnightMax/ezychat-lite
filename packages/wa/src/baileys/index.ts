@@ -9,3 +9,9 @@ export { BaileysAdapter } from './adapter.js';
 export { classifyDisconnect, backoffMs, type DisconnectAction } from './disconnect.js';
 export { mapWAMessage, jidType } from './mapping.js';
 export { createAuthStore, type AuthStore } from './auth-store.js';
+export {
+  runWaCanary,
+  WA_CANARY_TIMEOUT_MS,
+  type WaCanaryOptions,
+  type WaCanaryResult,
+} from './canary.js';

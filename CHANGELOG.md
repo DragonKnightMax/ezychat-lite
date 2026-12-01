@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.95] - 2026-12-01
+
+### Fixed
+
+- **WhatsApp recovers from a refused version in more cases.** When the look-up of the newest WhatsApp Web version fails once, EzyChat tries it again at the next refusal instead of waiting; with several numbers, one number's refusal never brings an older version back for the others; and a refusal that arrives while a look-up is already running is looked up again right after it.
+- **WhatsApp connects faster and more safely after a restart.** EzyChat remembers the WhatsApp Web version that WhatsApp last accepted and starts with it, instead of an older built-in one that WhatsApp may refuse.
+
+### Added
+
+- **A background check of the WhatsApp connection settings.** While a number is linked, EzyChat tests every 6 hours (no number, chat or message involved) that WhatsApp still accepts the app's version, writes the result to the log, and replaces a refused version at once, before a linked number has to reconnect.
+
 ## [0.1.94] - 2026-12-01
 
 ### Fixed

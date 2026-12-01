@@ -624,6 +624,14 @@ export interface WaAdapterOptions {
   /** days of history to import; a getter is re-read on every (re)connect / history batch */
   historyDays: number | (() => number);
   logger?: Logger;
+  /**
+   * The WhatsApp Web version WhatsApp last accepted, saved by the host. The first connect after a
+   * restart uses it in place of Baileys' bundled build (which WhatsApp may refuse with 405) until the
+   * live lookup answers.
+   */
+  initialWaVersion?: [number, number, number];
+  /** Called when WhatsApp accepts a connect, with the version announced; the host saves it for `initialWaVersion`. */
+  onWaVersionAccepted?: (version: [number, number, number]) => void;
 }
 
 /** Serialized auth records; implementations must encrypt them and commit each set atomically. */
