@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.91] - 2026-12-01
+
+### Fixed
+
+- **A WhatsApp number no longer asks for a new QR code after a one-off WhatsApp error.** An unfamiliar error from WhatsApp made EzyChat throw away the number's login at once. It now reconnects with the saved login and asks for a new link only when that keeps failing.
+
 ## [0.1.90] - 2026-12-01
 
 ### Fixed

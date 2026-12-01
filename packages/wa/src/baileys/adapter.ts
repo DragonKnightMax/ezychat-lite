@@ -207,6 +207,13 @@ const PAIRING_READY_TIMEOUT_MS = 20_000;
  */
 export const CONNECT_ATTEMPT_TIMEOUT_MS = 60_000;
 
+/**
+ * Baileys reports every stream error it does not know (e.g. `<ack class="status" type="media"/>`)
+ * as 500 "bad session", although the login is still valid. Reconnect with the saved login first
+ * and wipe it (asking for a new QR) only after this many 500 closes in a row without an open.
+ */
+export const BAD_SESSION_WIPE_AFTER = 3;
+
 export class BaileysAdapter extends EventEmitter implements WaAdapter {
   private _status: WaStatus = { state: 'disconnected', me: null, qr: null, lastError: null };
   private sock: WASocket | null = null;
@@ -222,6 +229,8 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
    */
   private readonly ownChanges = new Map<string, number>();
   private attempt = 0;
+  /** 500 closes since the last open (BAD_SESSION_WIPE_AFTER). */
+  private badSessionStreak = 0;
   private reconnectTimer: NodeJS.Timeout | null = null;
   /** Ends a connect attempt that neither opens nor offers a QR code (CONNECT_ATTEMPT_TIMEOUT_MS). */
   private connectTimer: NodeJS.Timeout | null = null;
@@ -516,6 +525,7 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
     if (u.connection === 'open') {
       this.clearConnectTimer();
       this.attempt = 0;
+      this.badSessionStreak = 0;
       const user = sock.user;
       this.setStatus({
         state: 'open',
@@ -566,6 +576,18 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
         this.setStatus({ state: 'replaced', qr: null, lastError: message });
         return;
       case 'bad_session':
+        this.badSessionStreak++;
+        if (this.badSessionStreak < BAD_SESSION_WIPE_AFTER) {
+          // Keep the login: most 500s are stream errors Baileys does not know, not a dead session.
+          this.logger.warn(
+            { streak: this.badSessionStreak, wipeAfter: BAD_SESSION_WIPE_AFTER },
+            'bad session: reconnecting with the saved login',
+          );
+          this.setStatus({ state: 'connecting', lastError: message });
+          this.scheduleReconnect();
+          return;
+        }
+        this.badSessionStreak = 0;
         this.clearContactAliases();
         try {
           const bak = await this.auth.backup();

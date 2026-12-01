@@ -16,6 +16,7 @@ import type {
   WaReaction,
 } from '../types.js';
 import {
+  BAD_SESSION_WIPE_AFTER,
   BaileysAdapter,
   CONNECT_ATTEMPT_TIMEOUT_MS,
   MEDIA_UPLOAD_TIMEOUT_MS,
@@ -776,7 +777,7 @@ function connectHarness() {
     socks.push(sock);
     return sock;
   });
-  return { a, socks, warn };
+  return { a, socks, warn, records };
 }
 
 describe('connect attempt time limit', () => {
@@ -918,6 +919,89 @@ describe('connect attempt time limit', () => {
     expect(socks).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(3000);
     expect(socks).toHaveLength(2);
+    await a.disconnect();
+  });
+});
+
+describe('bad session (500) closes', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    socketFactory.mockReset();
+  });
+
+  // What WhatsApp sent on 2026-12-01: an unknown stream error that Baileys reports as 500.
+  const ackError = () => ({
+    connection: 'close',
+    lastDisconnect: {
+      error: Object.assign(new Error('Stream Errored (ack)'), { output: { statusCode: 500 } }),
+    },
+  });
+
+  it('keeps the saved login and reconnects on an unknown stream error', async () => {
+    vi.useFakeTimers();
+    const { a, socks, warn, records } = connectHarness();
+    await a.connect();
+    socks[0]!.ev.emit('connection.update', { connection: 'open' });
+    expect(records.has('creds')).toBe(true);
+
+    socks[0]!.ev.emit('connection.update', ackError());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(records.has('creds')).toBe(true);
+    expect(a.status).toMatchObject({ state: 'connecting', lastError: 'Stream Errored (ack)' });
+    expect(warn).toHaveBeenCalledWith(
+      { streak: 1, wipeAfter: BAD_SESSION_WIPE_AFTER },
+      'bad session: reconnecting with the saved login',
+    );
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'bad session: auth backed up, wiping to request relink',
+    );
+
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(socks).toHaveLength(2);
+    socks[1]!.ev.emit('connection.update', { connection: 'open' });
+    expect(a.status.state).toBe('open');
+    await a.disconnect();
+  });
+
+  it('counts only 500 closes in a row: an open in between starts again', async () => {
+    vi.useFakeTimers();
+    const { a, socks, warn, records } = connectHarness();
+    await a.connect();
+    for (let i = 0; i < BAD_SESSION_WIPE_AFTER * 2; i++) {
+      const sock = socks.at(-1)!;
+      sock.ev.emit('connection.update', { connection: 'open' });
+      sock.ev.emit('connection.update', ackError());
+      await vi.advanceTimersByTimeAsync(3000);
+    }
+    expect(records.has('creds')).toBe(true);
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'bad session: auth backed up, wiping to request relink',
+    );
+    await a.disconnect();
+  });
+
+  it('backs up and wipes the login only after repeated 500s without an open', async () => {
+    vi.useFakeTimers();
+    const { a, socks, warn, records } = connectHarness();
+    await a.connect();
+    for (let i = 1; i < BAD_SESSION_WIPE_AFTER; i++) {
+      socks.at(-1)!.ev.emit('connection.update', ackError());
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(records.has('creds')).toBe(true);
+    }
+    expect(socks).toHaveLength(BAD_SESSION_WIPE_AFTER);
+    const savedLogin = records.get('creds');
+    socks.at(-1)!.ev.emit('connection.update', ackError());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warn).toHaveBeenCalledWith(
+      { bak: 'backup-ref' },
+      'bad session: auth backed up, wiping to request relink',
+    );
+    // The wiped login is replaced by a fresh one that asks for a QR code.
+    expect(records.get('creds')).not.toBe(savedLogin);
+    expect(a.status).toMatchObject({ state: 'connecting', me: null });
     await a.disconnect();
   });
 });
