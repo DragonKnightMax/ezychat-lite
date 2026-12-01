@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.90] - 2026-12-01
+
+### Fixed
+
+- **Linking WhatsApp works again.** WhatsApp started to refuse the app's version, so a new link stopped at "connecting" with no QR code. EzyChat now asks WhatsApp Web for its current version before it connects.
+
 ## [0.1.89] - 2026-11-29
 
 ### Added

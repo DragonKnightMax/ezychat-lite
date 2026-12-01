@@ -1519,6 +1519,15 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
 - Nothing on the connect path may await the network without a bound: `fetchLatestBaileysVersion()` has no timeout,
   and awaiting it in `open()` kept the QR on "connecting" forever. Connect with `waVersion.current()` and refresh in the
   background (`wa-version.ts`); a connect refused for an old version reconnects with the refreshed one.
+- Take the WhatsApp Web version from WhatsApp itself (`fetchLatestWaWebVersion`, `isLatest` true), never only from
+  Baileys' GitHub file (`fetchLatestBaileysVersion`): that file can lag WhatsApp Web, and then every new link fails with
+  405 "Connection Failure" before any QR. A 405 at "attempting registration" means an old version, not the network.
+- When the adapter starts calling another Baileys network helper, add it to every `vi.mock('baileys')` in
+  `packages/wa/src/baileys/*.test.ts` (`rg "vi.mock\('baileys'" packages/wa`): an unmocked helper reaches the real
+  network in CI and the tests fail or pass by luck. Run the whole `packages/wa/src/baileys` folder, not only the new test.
+- Diagnose a real link failure in a Dev Build without `--fake-wa` (`tsx packages/server/src/cli.ts --mode dev --data
+  <temp> --port <free> --web-dist apps/web/dist`): both `D:\dev\test-env\*\start.ps1` run fake WhatsApp only, and an
+  installed service's log (`C:\ProgramData\<app>`) is closed to the user account.
 - A Baileys socket can hang after a reconnect with no open, no close and no error (1 h 45 min on a live service):
   every connect attempt needs an adapter-level limit (`CONNECT_ATTEMPT_TIMEOUT_MS`) that closes it and reconnects,
   cleared on open, QR, close and every stop. Never let it run while a QR or pairing code waits for a person.

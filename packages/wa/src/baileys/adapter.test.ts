@@ -34,6 +34,7 @@ const socketFactory = vi.hoisted(() => vi.fn());
 vi.mock('baileys', async (importOriginal) => ({
   ...(await importOriginal<typeof Baileys>()),
   fetchLatestBaileysVersion: async () => ({ version: [2, 3000, 1] }),
+  fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 1], isLatest: true }),
   makeWASocket: socketFactory,
 }));
 

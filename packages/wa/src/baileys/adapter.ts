@@ -4,6 +4,7 @@ import {
   Browsers,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   jidNormalizedUser,
   makeCacheableSignalKeyStore,
   makeWASocket,
@@ -48,7 +49,7 @@ import {
 import { createAuthStore, type AuthStore } from './auth-store.js';
 import { backoffMs, classifyDisconnect } from './disconnect.js';
 import { Lru } from './lru.js';
-import { createWaVersionSource } from './wa-version.js';
+import { createWaVersionSource, fetchNewestWaVersion } from './wa-version.js';
 import { downloadBoundedMessage } from './bounded-download.js';
 import { MediaCache } from './media-cache.js';
 import { decodeMediaRef } from './media-ref.js';
@@ -129,7 +130,11 @@ const DAY_MS = 86_400_000;
 
 /** One per process: every inbox and reconnect shares the looked-up WhatsApp Web version. */
 const waVersion = createWaVersionSource({
-  fetchLatest: () => fetchLatestBaileysVersion() as Promise<{ version: [number, number, number] }>,
+  fetchLatest: () =>
+    fetchNewestWaVersion({
+      waWeb: () => fetchLatestWaWebVersion({}),
+      baileys: () => fetchLatestBaileysVersion(),
+    }),
 });
 
 type BoomLike = { output?: { statusCode?: number }; message?: string };

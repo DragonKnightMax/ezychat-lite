@@ -19,6 +19,41 @@ export interface WaVersionSourceOptions {
 }
 
 export const WA_VERSION_TIMEOUT_MS = 10_000;
+/** The WhatsApp Web page gets half the lookup time, so the fallback still fits inside `WA_VERSION_TIMEOUT_MS`. */
+export const WA_WEB_LOOKUP_MS = 5_000;
+
+export interface NewestVersionLookups {
+  /** WhatsApp Web's own page (Baileys `fetchLatestWaWebVersion`): `isLatest` false means it failed. */
+  waWeb: () => Promise<{ version: number[]; isLatest: boolean }>;
+  /** Baileys' version file on GitHub (`fetchLatestBaileysVersion`). */
+  baileys: () => Promise<{ version: number[] }>;
+  waWebTimeoutMs?: number;
+}
+
+const isWaVersion = (v: unknown): v is WaVersion =>
+  Array.isArray(v) && v.length === 3 && v.every((n) => Number.isInteger(n) && n >= 0);
+
+/**
+ * The newest WhatsApp Web version: WhatsApp's own page first, Baileys' GitHub file only when the page fails.
+ * The GitHub file can lag behind WhatsApp Web, and WhatsApp then refuses every new link with 405
+ * "Connection Failure" before any QR.
+ */
+export async function fetchNewestWaVersion(
+  lookups: NewestVersionLookups,
+): Promise<{ version: WaVersion }> {
+  let timer: NodeJS.Timeout | undefined;
+  const bound = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), lookups.waWebTimeoutMs ?? WA_WEB_LOOKUP_MS);
+    timer.unref?.();
+  });
+  const web = await Promise.race([lookups.waWeb().catch(() => null), bound]).finally(() =>
+    clearTimeout(timer),
+  );
+  if (web?.isLatest && isWaVersion(web.version)) return { version: web.version };
+  const { version } = await lookups.baileys();
+  if (!isWaVersion(version)) throw new Error('WA version lookup returned no version');
+  return { version };
+}
 const WA_VERSION_TTL_MS = 6 * 60 * 60_000;
 const WA_VERSION_FAILURE_TTL_MS = 10 * 60_000;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createWaVersionSource, type WaVersion } from './wa-version.js';
+import { createWaVersionSource, fetchNewestWaVersion, type WaVersion } from './wa-version.js';
 
 const V: WaVersion = [2, 3000, 1];
 const V2: WaVersion = [2, 3000, 2];
@@ -89,5 +89,64 @@ describe('createWaVersionSource', () => {
     expect(failed.version).toEqual(V);
     expect((failed.error as Error).message).toBe('offline');
     expect(src.current()).toEqual(V);
+  });
+});
+
+describe('fetchNewestWaVersion', () => {
+  const WEB: WaVersion = [2, 3000, 1056616254];
+  const GITHUB: WaVersion = [2, 3000, 1043857760];
+
+  it('takes the version from WhatsApp Web and never asks GitHub', async () => {
+    const baileys = vi.fn(async () => ({ version: GITHUB }));
+    const got = await fetchNewestWaVersion({
+      waWeb: async () => ({ version: WEB, isLatest: true }),
+      baileys,
+    });
+    expect(got).toEqual({ version: WEB });
+    expect(baileys).not.toHaveBeenCalled();
+  });
+
+  it("falls back to Baileys' GitHub file when the WhatsApp Web page fails", async () => {
+    const baileys = async () => ({ version: GITHUB });
+    expect(
+      await fetchNewestWaVersion({
+        waWeb: async () => ({ version: [2, 3000, 9], isLatest: false }),
+        baileys,
+      }),
+    ).toEqual({
+      version: GITHUB,
+    });
+    expect(
+      await fetchNewestWaVersion({
+        waWeb: async () => {
+          throw new Error('offline');
+        },
+        baileys,
+      }),
+    ).toEqual({ version: GITHUB });
+  });
+
+  it('falls back when the WhatsApp Web page hangs or answers no version', async () => {
+    const baileys = async () => ({ version: GITHUB });
+    const hang = await fetchNewestWaVersion({
+      waWeb: () => new Promise(() => {}),
+      baileys,
+      waWebTimeoutMs: 5,
+    });
+    expect(hang).toEqual({ version: GITHUB });
+    const bad = await fetchNewestWaVersion({
+      waWeb: async () => ({ version: [2, 3000], isLatest: true }),
+      baileys,
+    });
+    expect(bad).toEqual({ version: GITHUB });
+  });
+
+  it('rejects when neither lookup gives a version, so the source keeps the last one', async () => {
+    await expect(
+      fetchNewestWaVersion({
+        waWeb: async () => ({ version: [], isLatest: false }),
+        baileys: async () => ({ version: [] }),
+      }),
+    ).rejects.toThrow('WA version lookup returned no version');
   });
 });
