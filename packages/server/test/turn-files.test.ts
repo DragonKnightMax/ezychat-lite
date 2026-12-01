@@ -199,3 +199,11 @@ describe('partner schema and result', () => {
     expect(link.kind).toBe('nothing_found');
   });
 });
+
+describe('group rules', () => {
+  it('let the model use a change tool an admin allowed in groups, and still refuse everything else', async () => {
+    const { GROUP_RULES } = await import('../src/ai/prompt.js');
+    expect(GROUP_RULES).toMatch(/tool that makes a change/i);
+    expect(GROUP_RULES).toMatch(/only when such a tool is offered/i);
+  });
+});
