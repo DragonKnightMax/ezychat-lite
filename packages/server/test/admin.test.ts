@@ -241,6 +241,21 @@ describe('wa control', () => {
     expect(late.statusCode).toBe(200);
   });
 
+  it('an earlier refusal never shortens the guard of a later one', async () => {
+    t = await makeTestApp();
+    const admin = await createUserAndLogin(t, { role: 'admin' });
+    const h = authHeaders(admin.cookie);
+    const relink = () => t!.app.inject({ method: 'POST', url: '/api/wa/relink', headers: h });
+    t.wa.simulateStatus({ state: 'connecting', lastError: WA_ERROR.versionRefused });
+    const now = vi.spyOn(Date, 'now');
+    const t0 = Date.now();
+    now.mockReturnValue(t0);
+    expect((await relink()).statusCode).toBe(409); // yesterday's refusal
+    now.mockReturnValue(t0 + 24 * 60 * 60_000); // a new refusal the next day, never relinked between
+    expect((await relink()).statusCode).toBe(409);
+    now.mockRestore();
+  });
+
   it('relink is refused while WhatsApp refuses the app version, unless forced', async () => {
     t = await makeTestApp();
     const admin = await createUserAndLogin(t, { role: 'admin' });

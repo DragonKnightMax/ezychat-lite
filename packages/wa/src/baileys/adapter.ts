@@ -289,6 +289,16 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
   private pairingRequestedAt = 0;
   /** True while resyncContacts runs. */
   private resyncing = false;
+  /**
+   * Bumped by every public connect, logout and disconnect. A connect still loading the login, or a
+   * 401 wipe still copying its backup, checks it and gives up when someone started something newer,
+   * so a wiped login is never reused and a new link's folder is never deleted.
+   */
+  private lifecycle = 0;
+  /** `lifecycle` when the in-flight `connecting` started. */
+  private connectingLifecycle = -1;
+  /** The announced version a 405 already forced a version lookup for. */
+  private forcedFor: string | null = null;
 
   constructor(opts: WaAdapterOptions) {
     super();
@@ -340,15 +350,26 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
   /** Called from outside: a person or the app asked for a connection, so the QR expiry count starts fresh. */
   async connect(): Promise<void> {
     this.qrExpiries = 0;
+    this.lifecycle++;
     return this.start();
   }
 
   /** The connect used by reconnects: keeps the QR expiry count. */
   private async start(): Promise<void> {
     this.stopped = false;
-    if (this.sock || this.connecting) return this.connecting ?? undefined;
+    if (this.sock) return;
+    if (this.connecting) {
+      if (this.connectingLifecycle === this.lifecycle) return this.connecting;
+      // An older connect is still loading a login that a logout may have wiped: let it give up first.
+      await this.connecting.catch(() => undefined);
+      // Another call may have started a newer connect while this one waited.
+      const newer = this.connecting as Promise<void> | null;
+      if (this.sock || newer) return newer ?? undefined;
+    }
     this.clearReconnect();
-    this.connecting = this.open()
+    const lifecycle = this.lifecycle;
+    this.connectingLifecycle = lifecycle;
+    this.connecting = this.open(lifecycle)
       .catch((err: unknown) => {
         // A connect that fails before any socket (auth folder locked, disk error) would otherwise
         // stay "connecting" forever: no close event, no timer. Retry with the normal backoff.
@@ -380,6 +401,7 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
 
   async disconnect(): Promise<void> {
     this.stopped = true;
+    this.lifecycle++;
     this.clearReconnect();
     await this.closeSocket();
     this.setStatus({ state: 'disconnected', qr: null });
@@ -387,6 +409,7 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
 
   async logout(): Promise<void> {
     this.stopped = true;
+    this.lifecycle++;
     this.qrExpiries = 0;
     this.clearContactAliases();
     this.clearReconnect();
@@ -502,7 +525,7 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
     this.reconnectTimer.unref?.();
   }
 
-  private async open(): Promise<void> {
+  private async open(lifecycle = this.lifecycle): Promise<void> {
     this.setStatus({ state: 'connecting', qr: null });
     const { state, saveCreds } = await this.auth.load();
 
@@ -517,7 +540,9 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
     const version = waVersion.current();
     this.announcedVersion = version ? version.join('.') : 'bundled';
 
-    if (this.stopped) return; // disconnect() was called while loading
+    // disconnect(), logout() or a newer connect() happened while loading: never build a socket from
+    // a login that may have been wiped meanwhile.
+    if (this.stopped || lifecycle !== this.lifecycle) return;
 
     const blog = this.logger.child({ module: 'baileys' }) as unknown as ILogger;
     const keys = makeCacheableSignalKeyStore(state.keys, blog);
@@ -661,7 +686,11 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
           this.setStatus({ state: 'connecting', lastError: WA_ERROR.versionRefused });
           // WhatsApp refused the announced version: look it up again (skipping the cache) before
           // the next attempt, instead of retrying a refused version for hours.
-          const { version, error } = await waVersion.refresh({ force: true });
+          // Force the lookup once per refused version: a 405 for another reason must not look the
+          // version up on every retry.
+          const force = this.forcedFor !== this.announcedVersion;
+          this.forcedFor = this.announcedVersion;
+          const { version, error } = await waVersion.refresh({ force });
           this.logger.warn(
             { refused: this.announcedVersion, next: version?.join('.') ?? 'bundled', err: error },
             'wa version refused, looked it up again',
@@ -673,17 +702,25 @@ export class BaileysAdapter extends EventEmitter implements WaAdapter {
         // 515 restartRequired is expected right after pairing: reconnect at once.
         this.scheduleReconnect(code === 515);
         return;
-      case 'logged_out':
+      case 'logged_out': {
         this.stopped = true;
         this.clearContactAliases();
+        const lifecycle = this.lifecycle;
         // Keep a copy first: a wrong 401 must never lose a login for good (kept: the last 3).
         await this.auth
           .backup()
           .then((bak) => this.logger.warn({ bak }, 'logged out: auth backed up before wipe'))
           .catch((e) => this.logger.error({ err: e }, 'auth backup before wipe failed'));
+        if (lifecycle !== this.lifecycle) {
+          // A relink or connect started while the backup was copied: its new login lives in the same
+          // folder now, and a logout wipes by itself. Never delete it from here.
+          this.logger.warn({}, 'logged out: a new link started during the backup, wipe skipped');
+          return;
+        }
         await this.auth.wipe().catch((e) => this.logger.error({ err: e }, 'auth wipe failed'));
         this.setStatus({ state: 'logged_out', me: null, qr: null, lastError: message });
         return;
+      }
       case 'replaced':
         this.stopped = true;
         this.setStatus({ state: 'replaced', qr: null, lastError: message });

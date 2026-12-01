@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AUTH_BACKUPS_KEPT, createAuthStore, pruneAuthBackups } from './auth-store.js';
+import { AUTH_BACKUPS_KEPT, BACKUP_MARK, createAuthStore, pruneAuthBackups } from './auth-store.js';
 
 let root: string | null = null;
 afterEach(async () => {
@@ -11,26 +11,34 @@ afterEach(async () => {
 });
 
 describe('auth store backups', () => {
-  it('keeps only the newest backups of the login (each holds full credentials)', async () => {
+  it('keeps only the newest backups it made, never an older-style backup', async () => {
     root = await mkdtemp(join(tmpdir(), 'wa-auth-'));
     const dir = join(root, 'wa-auth');
     await mkdir(dir);
     await writeFile(join(dir, 'creds.json'), '{}');
-    for (const ts of [100, 300, 200, 400]) await mkdir(join(root, `wa-auth.bak-${ts}`));
-    await mkdir(join(root, 'wa-auth.bak-notanumber'));
-    await mkdir(join(root, 'other.bak-1'));
+    for (const ts of [100, 300, 200, 400]) await mkdir(join(root, `wa-auth${BACKUP_MARK}${ts}`));
+    await mkdir(join(root, `wa-auth${BACKUP_MARK}notanumber`));
+    // Made by the 500 wipe before 0.1.91: may be the only copy of a login that still works.
+    await mkdir(join(root, 'wa-auth.bak-50'));
+    await mkdir(join(root, 'other.bak-logout-1'));
 
     const store = createAuthStore(dir);
     const target = await store.backup();
-    const left = (await readdir(root)).filter((n) => n.startsWith('wa-auth.bak-')).sort();
-    expect(left).toHaveLength(AUTH_BACKUPS_KEPT + 1); // + the one that is not a timestamp
-    expect(left).toContain(target.slice(root.length + 1));
-    expect(left).toEqual(
-      expect.arrayContaining(['wa-auth.bak-300', 'wa-auth.bak-400', 'wa-auth.bak-notanumber']),
+    const mine = (await readdir(root)).filter((n) => n.startsWith(`wa-auth${BACKUP_MARK}`)).sort();
+    expect(mine).toHaveLength(AUTH_BACKUPS_KEPT + 1); // + the one that is not a timestamp
+    expect(mine).toContain(target.slice(root.length + 1));
+    expect(mine).toEqual(
+      expect.arrayContaining([
+        `wa-auth${BACKUP_MARK}300`,
+        `wa-auth${BACKUP_MARK}400`,
+        `wa-auth${BACKUP_MARK}notanumber`,
+      ]),
     );
-    expect(left).not.toContain('wa-auth.bak-100');
+    expect(mine).not.toContain(`wa-auth${BACKUP_MARK}100`);
     expect(await readdir(join(root, target.slice(root.length + 1)))).toEqual(['creds.json']);
-    expect(await readdir(root)).toContain('other.bak-1');
+    expect(await readdir(root)).toEqual(
+      expect.arrayContaining(['wa-auth.bak-50', 'other.bak-logout-1']),
+    );
   });
 
   it('prunes nothing when the parent folder is missing', async () => {

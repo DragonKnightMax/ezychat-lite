@@ -1545,6 +1545,12 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
 - Baileys' `useMultiFileAuthState` writes in place and turns a corrupt `creds.json` into a new identity: Lite uses
   `file-auth-state.ts` (temp + fsync + rename, `creds.json.prev`, `AUTH_CREDS_CORRUPT` instead of new creds).
 - Show adapter `lastError` codes (`WA_ERROR`) through `wa/wa-error.ts`, never raw, and add new codes there in en/ms/zh-CN.
+- Never read the linked number's own LID or name only from the live session: save them on every open status
+  (`inboxes/own-identity.ts`, like Cloud `inbox_own_lids`/`inbox_own_names`), or tags of the number show digits while it is offline.
+- Every async step between loading a login and using or wiping it (version wait, backup copy) needs a
+  generation check (`lifecycle` in the adapter): a logout or relink in between must cancel it, never be undone by it.
+- Never delete temp files of a store another socket may still write (reconnect right after pairing): only old ones.
+  Windows renames need seconds of retries (antivirus); fsync only the login file, never every key.
 - libsignal prints session keys with `console.info`; `signal-log-guard.ts` drops those lines (service stdout is kept).
 - A WhatsApp ERROR ack is not proof a message was not sent: in a group it is one ack for the whole message even when
   only some members' devices failed. A later delivered/read receipt overrides it, and a Retry of a message that has a

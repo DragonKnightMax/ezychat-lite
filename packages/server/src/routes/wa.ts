@@ -16,7 +16,7 @@ import { getChatHide } from '../chats/hide.js';
 export { waStatusFor };
 
 /** When Link again first met a version refusal, per adapter (the guard lifts after VERSION_REFUSED_GUARD_MS). */
-const refusedSince = new WeakMap<WaAdapter, number>();
+const refusedSince = new WeakMap<WaAdapter, { since: number; last: number }>();
 
 /** Optional body of `<base>/relink`: `force` relinks even while WhatsApp refuses the app version. */
 const RelinkBody = z.object({ force: z.boolean().optional() });
@@ -80,9 +80,12 @@ export function registerWaActions(
     const { force } = parse(RelinkBody, req.body ?? {});
     if (wa.status.lastError !== WA_ERROR.versionRefused) refusedSince.delete(wa);
     else if (force !== true) {
-      const since = refusedSince.get(wa) ?? Date.now();
-      refusedSince.set(wa, since);
-      if (Date.now() - since < VERSION_REFUSED_GUARD_MS)
+      const now = Date.now();
+      const seen = refusedSince.get(wa);
+      // A refusal last seen more than the guard ago is an earlier one: this refusal starts a new window.
+      const since = seen && now - seen.last < VERSION_REFUSED_GUARD_MS ? seen.since : now;
+      refusedSince.set(wa, { since, last: now });
+      if (now - since < VERSION_REFUSED_GUARD_MS)
         throw new HttpError(409, 'version_refused', VERSION_REFUSED_MESSAGE);
     }
     const done = getChatHide(ctx).markAdminLogout(inboxId);

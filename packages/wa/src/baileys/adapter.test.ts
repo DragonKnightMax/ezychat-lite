@@ -937,6 +937,75 @@ describe('closes that must keep the login', () => {
     lastDisconnect: { error: Object.assign(new Error(message), { output: { statusCode: code } }) },
   });
 
+  it('a logout while a connect is still loading never builds a socket from the wiped login', async () => {
+    vi.useFakeTimers();
+    const { a, socks } = connectHarness();
+    const auth = (a as unknown as { auth: { load: () => Promise<unknown> } }).auth;
+    const realLoad = auth.load.bind(auth);
+    let release!: () => void;
+    auth.load = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        const loaded = await realLoad();
+        await new Promise<void>((r) => (release = r));
+        return loaded;
+      })
+      .mockImplementation(realLoad);
+    const first = a.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    await a.logout(); // Link again: wipe while the first connect still holds the old login
+    const second = a.connect();
+    release();
+    await first;
+    await second;
+    // only the new connect made a socket, from a fresh load
+    expect(socks).toHaveLength(1);
+    expect(auth.load).toHaveBeenCalledTimes(2);
+    await a.disconnect();
+  });
+
+  it('a relink during the 401 backup is never wiped by the late wipe', async () => {
+    vi.useFakeTimers();
+    const { a, socks, warn, records } = connectHarness();
+    await a.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    const auth = (
+      a as unknown as { auth: { backup: () => Promise<string>; wipe: () => Promise<void> } }
+    ).auth;
+    let release!: (v: string) => void;
+    auth.backup = () => new Promise<string>((r) => (release = r));
+    const wipe = vi.spyOn(auth, 'wipe');
+    socks[0]!.ev.emit('connection.update', closeWith(401, 'Connection Failure'));
+    await vi.advanceTimersByTimeAsync(0);
+    await a.connect(); // the admin links again while the backup is still copying
+    release('backup-ref');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wipe).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      {},
+      'logged out: a new link started during the backup, wipe skipped',
+    );
+    expect(records.has('creds')).toBe(true);
+    expect(a.status.state).not.toBe('logged_out');
+    await a.disconnect();
+  });
+
+  it('a 405 forces the version lookup once per refused version, not on every retry', async () => {
+    vi.useFakeTimers();
+    const { a, socks } = connectHarness();
+    await a.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    const before = waWebLookup.mock.calls.length;
+    for (let i = 0; i < 3; i++) {
+      socks.at(-1)!.ev.emit('connection.update', closeWith(405, 'Connection Failure'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(a.status.lastError).toBe('version_refused');
+      await vi.advanceTimersByTimeAsync(59_000);
+    }
+    expect(waWebLookup.mock.calls).toHaveLength(before + 1);
+    await a.disconnect();
+  });
+
   it('never wipes the login on 500, however often it comes', async () => {
     vi.useFakeTimers();
     const { a, socks, warn, records } = connectHarness();

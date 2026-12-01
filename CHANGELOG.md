@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.94] - 2026-12-01
+
+### Fixed
+
+- **Linking WhatsApp is safer.** A login saved right after scanning the QR is never lost to a quick reconnect, saving waits out antivirus file locks, Link again while the app is still connecting never reuses the old login, and an older backup of a working login is never deleted.
+- **A tag of your own number in a group shows your name again,** in every group, also right after a new link or while the number is logged out. It uses your WhatsApp name from the last connection, else your saved contact name, else the inbox name.
+
 ## [0.1.93] - 2026-12-01
 
 ### Fixed

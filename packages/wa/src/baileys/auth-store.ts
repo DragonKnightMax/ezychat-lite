@@ -15,12 +15,18 @@ export interface AuthStore {
   backup(): Promise<string>;
 }
 
+/**
+ * Backups this code makes and prunes. Older `.bak-<ts>` folders (the 500 wipe before 0.1.91) may hold
+ * the only copy of a login that still works: they are never pruned.
+ */
+export const BACKUP_MARK = '.bak-logout-';
+
 /** Login backups kept per auth folder: each one holds full credentials, so never keep them all. */
 export const AUTH_BACKUPS_KEPT = 3;
 
 /** Removes all but the newest `keep` `${dir}.bak-<ts>` folders. */
 export async function pruneAuthBackups(dir: string, keep = AUTH_BACKUPS_KEPT): Promise<string[]> {
-  const prefix = `${basename(dir)}.bak-`;
+  const prefix = `${basename(dir)}${BACKUP_MARK}`;
   const parent = dirname(dir);
   const names = await readdir(parent).catch(() => [] as string[]);
   const old = names
@@ -43,7 +49,7 @@ export function createAuthStore(dir: string, storage?: WaAuthStorage): AuthStore
       await rm(dir, { recursive: true, force: true });
     },
     async backup() {
-      const target = `${dir}.bak-${Date.now()}`;
+      const target = `${dir}${BACKUP_MARK}${Date.now()}`;
       await cp(dir, target, { recursive: true, force: true }).catch(
         (err: NodeJS.ErrnoException) => {
           if (err.code !== 'ENOENT') throw err;

@@ -46,8 +46,12 @@ async function runLimited(tasks: Array<() => Promise<unknown>>, limit: number): 
   if (firstError !== undefined) throw firstError;
 }
 
-const RENAME_TRIES = 3;
+/** Windows antivirus and indexers hold a fresh file for a while: keep retrying the rename this long. */
+export const RENAME_RETRY_FOR_MS = 10_000;
 const RENAME_RETRY_MS = 50;
+const RENAME_RETRY_MAX_MS = 1_000;
+/** A temp file younger than this may belong to a write still in progress (a reconnect loads meanwhile). */
+export const STRAY_TMP_AGE_MS = 60_000;
 const TMP_MARK = '.tmp-';
 
 /** Per-path lock (Baileys uses async-mutex keyed by path): one read or write of a file at a time. */
@@ -68,8 +72,13 @@ const fixFileName = (file: string): string => file.replaceAll('/', '__').replace
 const errCode = (err: unknown): string | undefined => (err as NodeJS.ErrnoException)?.code;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Renames, retrying a few times on Windows locks (antivirus, indexer). */
-async function renameWithRetry(from: string, to: string): Promise<void> {
+/** Renames, retrying with backoff on Windows locks (antivirus, indexer) for up to RENAME_RETRY_FOR_MS. */
+async function renameWithRetry(
+  from: string,
+  to: string,
+  retryForMs = RENAME_RETRY_FOR_MS,
+): Promise<void> {
+  const started = Date.now();
   for (let attempt = 1; ; attempt++) {
     try {
       await rename(from, to);
@@ -77,8 +86,8 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
     } catch (err) {
       const code = errCode(err);
       const retryable = code === 'EPERM' || code === 'EBUSY' || code === 'EACCES';
-      if (!retryable || attempt >= RENAME_TRIES) throw err;
-      await sleep(RENAME_RETRY_MS * attempt);
+      if (!retryable || Date.now() - started >= retryForMs) throw err;
+      await sleep(Math.min(RENAME_RETRY_MS * attempt, RENAME_RETRY_MAX_MS));
     }
   }
 }
@@ -91,18 +100,27 @@ async function syncDir(dir: string): Promise<void> {
   await handle.close().catch(() => undefined);
 }
 
-/** Writes `text` to `path` atomically: temp file, fsync, rename. */
-export async function writeFileAtomic(path: string, text: string): Promise<void> {
+/**
+ * Writes `text` to `path` atomically: temp file, rename. `durable` also fsyncs the file first; only the
+ * login (`creds.json`) needs it: a lost key file is re-created by WhatsApp, and an fsync per key write
+ * fills the 4-thread pool that DNS and every other file call share.
+ */
+export async function writeFileAtomic(
+  path: string,
+  text: string,
+  durable = true,
+  retryForMs = RENAME_RETRY_FOR_MS,
+): Promise<void> {
   const tmp = `${path}${TMP_MARK}${randomBytes(6).toString('hex')}`;
   try {
     const handle = await open(tmp, 'w', 0o600);
     try {
       await handle.writeFile(text, 'utf-8');
-      await handle.sync();
+      if (durable) await handle.sync();
     } finally {
       await handle.close();
     }
-    await renameWithRetry(tmp, path);
+    await renameWithRetry(tmp, path, retryForMs);
   } catch (err) {
     await rm(tmp, { force: true }).catch(() => undefined);
     throw err;
@@ -134,13 +152,21 @@ function credsCorrupt(dir: string): Error {
   return err;
 }
 
-/** Removes `*.tmp-*` files left by a write that never finished. */
-async function cleanStrayTmp(dir: string): Promise<void> {
+/**
+ * Removes `*.tmp-*` files left by a write that never finished. Only old ones: a reconnect right after
+ * pairing loads the folder while the paired login may still be on its way to disk.
+ */
+async function cleanStrayTmp(dir: string, now = Date.now()): Promise<void> {
   const names = await readdir(dir).catch(() => [] as string[]);
   await Promise.all(
     names
       .filter((n) => n.includes(TMP_MARK))
-      .map((n) => rm(join(dir, n), { force: true }).catch(() => undefined)),
+      .map(async (n) => {
+        const path = join(dir, n);
+        const info = await stat(path).catch(() => null);
+        if (info && now - info.mtimeMs >= STRAY_TMP_AGE_MS)
+          await rm(path, { force: true }).catch(() => undefined);
+      }),
   );
 }
 
@@ -171,7 +197,7 @@ export async function useFileAuthState(
   const writeData = (data: unknown, file: string) => {
     const path = join(dir, fixFileName(file));
     return withFileLock(path, () =>
-      writeFileAtomic(path, JSON.stringify(data, BufferJSON.replacer)),
+      writeFileAtomic(path, JSON.stringify(data, BufferJSON.replacer), false),
     );
   };
 
@@ -181,8 +207,12 @@ export async function useFileAuthState(
       let result: ReadResult;
       try {
         result = await readJson(path);
-      } catch {
-        return null; // unreadable for another reason (locked, permissions): Baileys reads it as missing too
+      } catch (err) {
+        // Out of file handles or locked: the file exists, so never report it missing (Baileys would
+        // build a new session for a person who has one). Anything else reads as missing, as in Baileys.
+        const code = errCode(err);
+        if (code === 'EMFILE' || code === 'ENFILE' || code === 'EBUSY') throw err;
+        return null;
       }
       if (result.kind === 'ok') return result.value;
       if (result.kind === 'corrupt') {
@@ -227,14 +257,16 @@ export async function useFileAuthState(
       keys: {
         get: async <T extends keyof SignalDataTypeMap>(type: T, ids: string[]) => {
           const data: { [id: string]: SignalDataTypeMap[T] } = {};
-          await Promise.all(
-            ids.map(async (id) => {
+          // Bounded like writes: a large group reads hundreds of sessions at once.
+          await runLimited(
+            ids.map((id) => async () => {
               let value = (await readKey(`${type}-${id}.json`)) as unknown;
               if (type === 'app-state-sync-key' && value) {
                 value = proto.Message.AppStateSyncKeyData.fromObject(value as object);
               }
               data[id] = value as SignalDataTypeMap[T];
             }),
+            KEY_WRITE_CONCURRENCY,
           );
           return data;
         },
@@ -250,7 +282,6 @@ export async function useFileAuthState(
           }
           // A pre-key upload writes ~800 files: bound the open handles (launchd allows 256 by default).
           await runLimited(tasks, KEY_WRITE_CONCURRENCY);
-          if (tasks.length) await syncDir(dir);
         },
       },
     },

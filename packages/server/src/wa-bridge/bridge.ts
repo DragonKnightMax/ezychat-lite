@@ -16,6 +16,7 @@ import type { AppContext } from '../context.js';
 import { getChatHide } from '../chats/hide.js';
 import { PRIMARY_INBOX_ID, chatKey } from '../inboxes/keys.js';
 import { capabilitiesOf } from '../inboxes/types.js';
+import { rememberOwnIdentity } from '../inboxes/own-identity.js';
 
 /**
  * Wires the events of one inbox's WaAdapter into the domain services:
@@ -291,6 +292,13 @@ export function attachWaBridge(
     meetHiddenChats(wa.status);
     runHeld();
     rememberOwnJid(wa.status);
+    if (wa.status.me) {
+      try {
+        rememberOwnIdentity(ctx, inboxId, wa.status.me);
+      } catch (err) {
+        log.warn({ err }, 'own identity not saved');
+      }
+    }
     messages.queueFor(inboxId).onConnected();
     restoreContactAliases();
     refreshGroupNames(connectionGeneration);
@@ -379,6 +387,14 @@ export function attachWaBridge(
       ctx.bus.emit('wa:status', s);
     }
     ctx.bus.emit('inbox:status', { inboxId, status: s });
+    // The own LID and name can arrive or change while open; keep the last ones for mentions.
+    if (s.state === 'open' && s.me) {
+      try {
+        rememberOwnIdentity(ctx, inboxId, s.me);
+      } catch (err) {
+        log.warn({ err }, 'own identity not saved');
+      }
+    }
     if (s.state === 'open' && before.state !== 'open') onConnected();
     else if (s.state !== 'open') {
       connectionGeneration++;
