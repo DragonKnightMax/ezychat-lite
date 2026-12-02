@@ -1664,6 +1664,9 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
   socket's `mediaCache`; the cache key is media type + url (`Utils/messages.js`), so a Buffer never hits it and every
   copy uploads again. WhatsApp publishes size limits only for the Business API (video 16 MB, document 100 MB); a linked
   phone's video limit is unpublished: measure it in a Dev Build before coding a value.
+- A file's identity on disk needs `statSync(path, { bigint: true })`: an NTFS file id is 64-bit, and as a plain number
+  two files made together round to the same `ino` (same size and millisecond too: the media cache re-used one upload
+  for another file, and its test failed on Windows only now and then). Use `ctimeNs`, not `ctimeMs`.
 
 ## AI sales agent
 
