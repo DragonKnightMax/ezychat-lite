@@ -155,6 +155,109 @@ describe('fileFieldPlan and swapFileHandles', () => {
   });
 });
 
+describe('file fields in arrays, nullable fields and owners', () => {
+  const attachments = {
+    type: 'object',
+    properties: {
+      attachments: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            data: { type: 'string', contentEncoding: 'base64' },
+            mime_type: { type: 'string' },
+          },
+          required: ['data', 'mime_type'],
+        },
+      },
+    },
+  };
+
+  it('fills the type field of each array item from its own file', () => {
+    const plan = fileFieldPlan(attachments);
+    const items = (plan.schema.properties as Record<string, { items: { required: string[] } }>)
+      .attachments!.items;
+    expect(items.required).toEqual(['data']);
+    const files = new TurnFiles('c');
+    files.add(PNG);
+    files.add(JPEG);
+    const out = swapFileHandles(
+      plan,
+      { attachments: [{ data: 'file_1' }, { data: 'file_2' }] },
+      files,
+      'c',
+    );
+    expect(out.ok && out.args).toEqual({
+      attachments: [
+        { data: PNG.toString('base64'), mime_type: 'image/png' },
+        { data: JPEG.toString('base64'), mime_type: 'image/jpeg' },
+      ],
+    });
+  });
+
+  it('counts a nullable base64 string as a file field and keeps null allowed', () => {
+    const plan = fileFieldPlan({
+      type: 'object',
+      properties: {
+        shot: { type: ['string', 'null'], contentEncoding: 'base64' },
+        content_type: { type: 'string' },
+      },
+    });
+    expect(plan.fields.map((f) => f.path)).toEqual([['shot']]);
+    const shot = (plan.schema.properties as Record<string, { type: unknown }>).shot!;
+    expect(shot.type).toEqual(['string', 'null']);
+    const files = new TurnFiles('c');
+    files.add(PNG);
+    const given = swapFileHandles(plan, { shot: 'file_1' }, files, 'c');
+    expect(given.ok && given.args).toEqual({
+      shot: PNG.toString('base64'),
+      content_type: 'image/png',
+    });
+  });
+
+  it('treats null as "not given", not as an unknown handle', () => {
+    const plan = fileFieldPlan({
+      type: 'object',
+      properties: { shot: { type: ['string', 'null'], contentEncoding: 'base64' } },
+    });
+    const out = swapFileHandles(plan, { shot: null }, new TurnFiles('c'), 'c');
+    expect(out.ok && out.args).toEqual({ shot: null });
+  });
+
+  it('drops the length and pattern limits of the original base64 field', () => {
+    const plan = fileFieldPlan({
+      type: 'object',
+      properties: {
+        shot: {
+          type: 'string',
+          contentEncoding: 'base64',
+          maxLength: 99,
+          minLength: 4,
+          pattern: '^[A-Za-z0-9+/=]+$',
+        },
+      },
+    });
+    const shot = (plan.schema.properties as Record<string, object>).shot!;
+    expect(shot).not.toHaveProperty('maxLength');
+    expect(shot).not.toHaveProperty('minLength');
+    expect(shot).not.toHaveProperty('pattern');
+  });
+
+  it('lets the asking member use only their own images and tool results', () => {
+    const files = new TurnFiles('g');
+    files.add(PNG, 'a'); // file_1: A's
+    files.add(JPEG, 'b'); // file_2: B's
+    files.add(PNG); // file_3: a tool result, nobody's
+    expect(files.resolve('file_1', 'g', 'a').ok).toBe(true);
+    const other = files.resolve('file_2', 'g', 'a');
+    expect(!other.ok && other.text).toMatch(/another member/i);
+    expect(files.resolve('file_3', 'g', 'a').ok).toBe(true);
+    expect(files.resolve('file_2', 'g').ok).toBe(true); // no asker rule: a read or a direct chat
+    expect(files.list('a')).toBe('file_1, file_3');
+    expect(files.list()).toBe('file_1, file_2, file_3');
+  });
+});
+
 describe('imagesOfResult', () => {
   it('reads image content and an embedded image blob, ignores links and other blobs', () => {
     const found = imagesOfResult([

@@ -13,6 +13,9 @@ export interface FileInfo {
 export type Resolved =
   { ok: true; bytes: Buffer; mime: string; handle: string } | { ok: false; text: string };
 
+const OTHER_MEMBER_TEXT =
+  'Not done: that image was sent by another member of this group. A change you make here is only ' +
+  "for the member you are answering: use only that member's images (see the list) or one a tool returned.";
 const UNKNOWN_TEXT =
   'Not done: that file handle is not available in this chat. Use only a handle shown to you in ' +
   'this conversation (for example file_1) and call the tool again.';
@@ -22,16 +25,19 @@ const UNKNOWN_TEXT =
  * between turns or chats, never persisted, never fetched from a URL a tool returns.
  */
 export class TurnFiles {
-  private readonly files = new Map<string, { bytes: Buffer; mime: string }>();
+  private readonly files = new Map<string, { bytes: Buffer; mime: string; owner?: string }>();
   constructor(readonly chatJid: string | null) {}
 
-  /** Keeps a JPEG/PNG/WebP of at most FILE_MAX_BYTES (type read from the bytes), else null. */
-  add(bytes: Buffer): FileInfo | null {
+  /**
+   * Keeps a JPEG/PNG/WebP of at most FILE_MAX_BYTES (type read from the bytes), else null. `owner`
+   * is the group member (resolved JID) who sent it; none = a tool's image, usable by anyone.
+   */
+  add(bytes: Buffer, owner?: string): FileInfo | null {
     if (bytes.length === 0 || bytes.length > FILE_MAX_BYTES) return null;
     const mime = sniffImageMime(bytes);
     if (!mime) return null;
     const handle = `file_${this.files.size + 1}`;
-    this.files.set(handle, { bytes, mime });
+    this.files.set(handle, { bytes, mime, owner });
     return { handle, mime, size: bytes.length };
   }
 
@@ -39,16 +45,25 @@ export class TurnFiles {
     return this.files.size;
   }
 
-  /** "file_1, file_2": the handles in the order the images were shown. */
-  list(): string {
-    return [...this.files.keys()].join(', ');
+  /** "file_1, file_2": the handles in the order the images were shown; with `asker`, only the ones that member may use. */
+  list(asker?: string | null): string {
+    return [...this.files]
+      .filter(([, file]) => asker === undefined || !file.owner || file.owner === asker)
+      .map(([handle]) => handle)
+      .join(', ');
   }
 
-  /** `chatJid` is the chat the caller acts in: a store of another chat resolves nothing. */
-  resolve(handle: unknown, chatJid: string | null = this.chatJid): Resolved {
+  /**
+   * `chatJid` is the chat the caller acts in: a store of another chat resolves nothing. `asker`
+   * (a group write: the member being answered, resolved JID; null = unknown) refuses an image
+   * another member sent. Left out: no member rule (a direct chat, a look-up).
+   */
+  resolve(handle: unknown, chatJid: string | null = this.chatJid, asker?: string | null): Resolved {
     const key = typeof handle === 'string' ? handle.trim() : '';
     const file = this.files.get(key);
     if (!file || chatJid !== this.chatJid) return { ok: false, text: UNKNOWN_TEXT };
+    if (asker !== undefined && file.owner && file.owner !== asker)
+      return { ok: false, text: OTHER_MEMBER_TEXT };
     return { ok: true, bytes: file.bytes, mime: file.mime, handle: key };
   }
 }
@@ -66,8 +81,12 @@ export interface AgentTurnFiles {
   resolve(handle: unknown): Resolved;
 }
 
-export function agentTurnFiles(files: TurnFiles): AgentTurnFiles {
-  return { add: (bytes) => files.add(bytes), resolve: (handle) => files.resolve(handle) };
+/** `asker` (a group turn): the member being answered; `resolve` then refuses other members' images. */
+export function agentTurnFiles(files: TurnFiles, asker?: string | null): AgentTurnFiles {
+  return {
+    add: (bytes) => files.add(bytes),
+    resolve: (handle) => files.resolve(handle, undefined, asker),
+  };
 }
 
 // ── file fields of a tool schema ───────────────────────────────────────────────────────────────
@@ -94,6 +113,14 @@ export interface FilePlan {
   typeFields: TypeField[];
 }
 
+/** A string schema marked base64 (also `["string","null"]`): a file field. */
+const isFileNode = (node: Node) =>
+  node.contentEncoding === 'base64' &&
+  (node.type === 'string' ||
+    (Array.isArray(node.type) &&
+      node.type.includes('string') &&
+      node.type.every((t) => t === 'string' || t === 'null')));
+
 /** The only sibling names core fills (no guessing from other names such as `*_base64`). */
 const TYPE_PROPS = ['content_type', 'mime_type'];
 const HANDLE_TEXT =
@@ -102,15 +129,21 @@ const HANDLE_TEXT =
 /**
  * Finds every string property marked `contentEncoding: "base64"` and rewrites the schema for the
  * model: a handle string instead, and the object's `content_type` / `mime_type` string property
- * hidden (core fills it). shortcut: a type sibling is filled only for a file field that is a
- * direct property (not an array item), upgrade when a partner needs it.
+ * hidden (core fills it, for each item of an array too).
  */
 export function fileFieldPlan(schema: Node): FilePlan {
   const fields: FileField[] = [];
   const typeFields: TypeField[] = [];
   const walk = (node: Node, path: Path): Node => {
-    if (node.type === 'string' && node.contentEncoding === 'base64') {
-      const { contentEncoding: _encoding, contentMediaType, ...rest } = node;
+    if (isFileNode(node)) {
+      const {
+        contentEncoding: _encoding,
+        contentMediaType,
+        maxLength: _max,
+        minLength: _min,
+        pattern: _pattern,
+        ...rest
+      } = node;
       fields.push({
         path,
         mediaType: typeof contentMediaType === 'string' ? contentMediaType : null,
@@ -148,7 +181,7 @@ const mediaFits = (declared: string | null, mime: string) =>
 
 /**
  * Replaces each handle in the model's arguments with the file's base64 bytes and fills the hidden
- * type fields. A handle that is unknown, of another chat or turn, or whose type does not fit the
+ * type fields. `asker`: see `TurnFiles.resolve`. A handle that is unknown, of another chat or turn, or whose type does not fit the
  * field's `contentMediaType` returns a plain message for the model instead.
  */
 export function swapFileHandles(
@@ -156,14 +189,18 @@ export function swapFileHandles(
   args: Record<string, unknown>,
   files: TurnFiles,
   chatJid: string | null,
+  asker?: string | null,
 ): { ok: true; args: Record<string, unknown> } | { ok: false; text: string } {
   const root = structuredClone(args);
+  // The type of each file's own object, keyed by that object's concrete path (array index included).
   const mimes = new Map<string, string>();
   let problem: string | null = null;
   const visit = (value: unknown, path: Path, field: FileField, at: Path): unknown => {
     if (problem) return value;
     if (path.length === 0) {
-      const got = files.resolve(value, chatJid);
+      // null: the optional field was not given.
+      if (value === null) return value;
+      const got = files.resolve(value, chatJid, asker);
       if (!got.ok) {
         problem = got.text;
         return value;
@@ -172,7 +209,7 @@ export function swapFileHandles(
         problem = `Not done: this field takes ${field.mediaType}, but ${got.handle} is ${got.mime}. Use a file of the right type.`;
         return value;
       }
-      const parent = at.slice(0, -1).join('/');
+      const parent = JSON.stringify(at.slice(0, -1));
       if (!mimes.has(parent)) mimes.set(parent, got.mime);
       return got.bytes.toString('base64');
     }
@@ -187,12 +224,19 @@ export function swapFileHandles(
   };
   for (const field of plan.fields) visit(root, field.path, field, []);
   if (problem) return { ok: false, text: problem };
-  for (const type of plan.typeFields) {
-    const mime = mimes.get(type.parent.join('/'));
-    let node: unknown = root;
-    for (const key of type.parent) node = isNode(node) ? node[key] : undefined;
-    if (mime && isNode(node)) node[type.prop] = mime;
-  }
+  const fill = (node: unknown, path: Path, at: Path, prop: string): void => {
+    if (path.length === 0) {
+      const mime = mimes.get(JSON.stringify(at));
+      if (mime && isNode(node)) node[prop] = mime;
+      return;
+    }
+    const [head, ...rest] = path as [string, ...string[]];
+    if (head === '[]') {
+      if (Array.isArray(node))
+        node.forEach((item, i) => fill(item, rest, [...at, String(i)], prop));
+    } else if (isNode(node)) fill(node[head], rest, [...at, head], prop);
+  };
+  for (const type of plan.typeFields) fill(root, type.parent, [], type.prop);
   return { ok: true, args: root };
 }
 
