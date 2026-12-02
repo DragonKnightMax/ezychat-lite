@@ -11,6 +11,8 @@
 // Reply suggestions: drafts from the best-matching business-context sentence (LEAK copies internalKnowledge).
 // Fix English: grammar fixes from a fixed list of slips (have/has, ship/shipped, you/your, a/an, i, capitals),
 // and a full stop after a final "email" every time (even after one), like a model that re-adds a fix.
+// File handles: PHOTO <handle> / PHOTOS <h1,h2> pass a handle to a partner tool submit_photo / submit_gallery (a
+// tool with a base64 image field; direct chats and listening groups), reply = what the tool said.
 // Hand-off rules: consultation, CHECKIN, RESOLVE and HUMAN (see mockDecision); check: e2e/devbuild-handoff-check.mjs.
 // Group agents (--max-agents 2): in a group that reads every message, a message with "Policy no:" and
 // "Amount:" calls add_sheet_row on the tab Claims and repeats what it said; a claim without an amount
@@ -103,6 +105,27 @@ async function mockDecision(prompt: AiPrompt, signal: AbortSignal): Promise<AiDe
     [...(input.conversation ?? [])].reverse().find((turn) => turn.speaker === 'customer')?.text ??
     '';
   const chatKey = JSON.stringify(input.conversation?.[0] ?? '');
+  // Partner connectors (signed test list of e2e/partner-mcp): STOCK <sku> calls check_stock, INVOICE
+  // <number> calls find_invoice, QUOTE <sku> x<qty> @<iso time> NAME <first last> calls
+  // create_quotation with the email of the same message; the reply is what the tool said.
+  const partner = (suffix: string) =>
+    Object.keys(prompt.tools ?? {}).find((tool) => tool.endsWith(`__${suffix}`));
+  const partnerCall = async (suffix: string, args: object) => {
+    const tool = partner(suffix);
+    const output = tool ? await runTool(prompt, tool, args, signal) : null;
+    return { reply: output === null ? `${suffix}=not-offered` : output, action: 'answer' as const };
+  };
+  // File handles: PHOTO <handle> passes the handle to submit_photo's image field, PHOTOS <h1,h2> to
+  // submit_gallery's list (a connector tool with a base64 field, e.g. a Dev Build partner server).
+  const photoCall = (text: string) => {
+    const many = /PHOTOS (\S+)/.exec(text)?.[1];
+    if (many)
+      return partnerCall('submit_gallery', {
+        photos: many.split(',').map((handle) => ({ image_base64: handle })),
+      });
+    const one = /PHOTO (\S+)/.exec(text)?.[1];
+    return one ? partnerCall('submit_photo', { image_base64: one }) : null;
+  };
   // A group that reads every message: claims go to the sheet, everything else gets no reply.
   const situation = (
     input as { currentSituation?: { group?: { newMessages?: unknown; messageToAnswer?: string } } }
@@ -124,6 +147,8 @@ async function mockDecision(prompt: AiPrompt, signal: AbortSignal): Promise<AiDe
   }
   if (situation?.newMessages !== undefined) {
     const text = String(situation.messageToAnswer ?? '');
+    const photo = photoCall(text);
+    if (photo) return photo;
     const policy = /Policy no:\s*(\S+)/i.exec(text)?.[1];
     const amount = /Amount:\s*(?:RM\s*)?([\d.,]+)/i.exec(text)?.[1];
     const what = /What happened:\s*(.+)/i.exec(text)?.[1]?.trim();
@@ -160,16 +185,8 @@ async function mockDecision(prompt: AiPrompt, signal: AbortSignal): Promise<AiDe
       : null;
     return { reply: output === null ? 'book=not-offered' : output, action: 'answer' };
   }
-  // Partner connectors (signed test list of e2e/partner-mcp): STOCK <sku> calls check_stock, INVOICE
-  // <number> calls find_invoice, QUOTE <sku> x<qty> @<iso time> NAME <first last> calls
-  // create_quotation with the email of the same message; the reply is what the tool said.
-  const partner = (suffix: string) =>
-    Object.keys(prompt.tools ?? {}).find((tool) => tool.endsWith(`__${suffix}`));
-  const partnerCall = async (suffix: string, args: object) => {
-    const tool = partner(suffix);
-    const output = tool ? await runTool(prompt, tool, args, signal) : null;
-    return { reply: output === null ? `${suffix}=not-offered` : output, action: 'answer' as const };
-  };
+  const photo = photoCall(last);
+  if (photo) return photo;
   const stock = /STOCK (\S+)/.exec(last);
   if (stock) return partnerCall('check_stock', { query: stock[1] });
   const invoice = /INVOICE (\S+)/.exec(last);
