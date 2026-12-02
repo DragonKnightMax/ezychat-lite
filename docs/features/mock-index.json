@@ -16,6 +16,16 @@
   },
   "proposals": [
     {
+      "feature": "ai-file-handles",
+      "creationOrder": 54,
+      "createdAt": "2026-12-02",
+      "design": "docs/workbooks/feat__ai-file-handles.md",
+      "mock": null,
+      "status": "design-only",
+      "coverage": "No mock folder (one switch row, \"Allow in group chats\" with an info tip, under a change tool that is on, on the existing partner connector Settings card; no new screen or flow): design-system patterns Switch and InfoTip, production screenshots docs/screenshots/connectors/partner-kedai-settings-* (1280/360, light) from node e2e/partner-screens.mjs.",
+      "note": "Not a mock baseline and no feature folder: the next clone still starts from latestConfirmed (ask-ezy-image). No retention change. Waiting for the owner's look at the screenshots."
+    },
+    {
       "feature": "ask-ezy-image",
       "creationOrder": 53,
       "createdAt": "2026-11-27",

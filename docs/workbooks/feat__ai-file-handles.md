@@ -1,0 +1,20 @@
+# Workbook: File handles and group write switch
+
+Branch: `feat/ai-file-handles` · Every agent updates its stage with
+`node scripts/build-summary.mjs record <stage> <status> "<detail>"` and commits it with the work.
+
+| Stage | Status | Detail | Commit | Updated |
+| --- | --- | --- | --- | --- |
+| Design | done | Design-only (mock-index order 54, like agent-name-link-to-setup): one switch row, Allow in group chats with an info tip, under a change tool that is on, on the existing partner Settings card; no new screen or flow. Design-system patterns Switch and InfoTip; screenshots docs/screenshots/connectors/partner-kedai-settings-*. | 1f6e8c1 | 2026-12-02 |
+| Dev | todo |  |  |  |
+| Unit tests | pass | web connectors suite 183 passed; server group guards, file handles, turn files tests | 1f6e8c1 | 2026-12-02 |
+| E2E | todo |  |  |  |
+| Dev Build | done | e2e/devbuild-partner-check.mjs on a fresh mock-model Dev Build with the partner test server: 0 FAIL; e2e/partner-screens.mjs ran to the settings shots | 1f6e8c1 | 2026-12-02 |
+| Screen review | done | partner-kedai-settings re-shot (node e2e/partner-screens.mjs, mock model, fake WhatsApp) at 1280 and 360 px, light: switch row visible under Create quotation, label wraps to two lines at 360 px, no overflow or page errors. Review fix: the label row is 44 px on touch (pointer-coarse:min-h-11). Dark: same tokens, shot by the script, not re-read by hand. Owner has not seen the shots yet. | 1f6e8c1 | 2026-12-02 |
+
+## Log
+
+- 2026-12-02 Design: done — Design-only (mock-index order 54, like agent-name-link-to-setup): one switch row, Allow in group chats with an info tip, under a change tool that is on, on the existing partner Settings card; no new screen or flow. Design-system patterns Switch and InfoTip; screenshots docs/screenshots/connectors/partner-kedai-settings-*. (1f6e8c1)
+- 2026-12-02 Screen review: done — partner-kedai-settings re-shot (node e2e/partner-screens.mjs, mock model, fake WhatsApp) at 1280 and 360 px, light: switch row visible under Create quotation, label wraps to two lines at 360 px, no overflow or page errors. Review fix: the label row is 44 px on touch (pointer-coarse:min-h-11). Dark: same tokens, shot by the script, not re-read by hand. Owner has not seen the shots yet. (1f6e8c1)
+- 2026-12-02 Unit tests: pass — web connectors suite 183 passed; server group guards, file handles, turn files tests (1f6e8c1)
+- 2026-12-02 Dev Build: done — e2e/devbuild-partner-check.mjs on a fresh mock-model Dev Build with the partner test server: 0 FAIL; e2e/partner-screens.mjs ran to the settings shots (1f6e8c1)

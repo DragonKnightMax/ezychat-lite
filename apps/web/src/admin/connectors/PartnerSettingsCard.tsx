@@ -264,7 +264,9 @@ function ToolSwitch({
               onCheckedChange={onGroupChange}
               data-testid={`group-switch-${tool.name}`}
             />
-            <Label htmlFor={groupId}>{t('connectors.partner.groupTool')}</Label>
+            <Label htmlFor={groupId} className="flex items-center pointer-coarse:min-h-11">
+              {t('connectors.partner.groupTool')}
+            </Label>
             <InfoTip
               title={t('connectors.partner.groupTool')}
               body={t('connectors.partner.groupToolHint')}

@@ -109,7 +109,11 @@ for (const scheme of ['light', 'dark'])
 
     await partnerPage('test-kedai', 'settings');
     await page.getByText('Rules the AI always follows').waitFor();
-    await shot('07-kedai-settings', { fullPage: true });
+    // The change tool on, with "Allow in group chats" on (nothing is saved).
+    await page.getByTestId('tool-switch-create_quotation').setChecked(true);
+    await page.getByTestId('group-switch-create_quotation').setChecked(true);
+    await page.getByTestId('group-switch-create_quotation').scrollIntoViewIfNeeded();
+    await shot('07-kedai-settings');
     await partnerPage('test-kedai', 'activity');
     await shot('08-kedai-activity', { fullPage: true });
 
