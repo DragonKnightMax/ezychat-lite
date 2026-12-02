@@ -84,6 +84,13 @@ rejected in service mode.
 **WhatsApp boundary.** `packages/wa` defines the `WaAdapter` interface. Only
 `packages/wa/src/baileys/**` may import `baileys`; the server loads it lazily. The socket identifies as
 `Browsers.ubuntu('Chrome')` (`WA_BROWSER`) — "Desktop" identities are rejected by WhatsApp (428 before any QR).
+The announced WhatsApp Web version (`baileys/wa-version.ts`, one source per process) comes from WhatsApp Web's own page,
+Baileys' GitHub file only as the fallback; a 405 forces a new lookup (`refresh({ force, refused })`). The version WhatsApp
+last accepted is saved (setting `wa_web_version`, `WaAdapterOptions.initialWaVersion` / `onWaVersionAccepted`) and seeds
+the source after a restart. The canary (`baileys/canary.ts#runWaCanary`, timer `packages/server/src/wa-canary.ts`: 2 min
+after start, every 6 h, 30 min after a failure; real WhatsApp only, only while a linked-phone number was linked) opens one
+unlinked in-memory connection up to the first QR with the same version and identity, logs `wa canary ok` / `wa canary
+failed` (`mod: wa-canary`, close code) and replaces a refused version at once. Ported from EzyChat Cloud.
 Linking: QR or phone-number pairing code (`requestPairingCode`). `FakeWaAdapter` is used by tests and
 `--fake-wa`; with it, `POST /api/dev/fake-incoming` simulates inbound messages. History import defaults to
 3 days; history media is stored `pending` and downloaded on demand (`GET /api/media/:id`, `POST …/redownload`), with the

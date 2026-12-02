@@ -353,8 +353,9 @@ describe('multi-inbox messages', () => {
     expect(t.ctx.inboxes.repo.get(2)!.own_jid).toBe(me2.jid);
     await t.ctx.inboxes.connections.remove(2);
     t.ctx.inboxes.repo.markRemoved(2, Date.now());
-    // still the inbox's own number (not a customer), but no session name any more
-    expect(present().body).toBe(`hi @${digits}`);
+    // still the inbox's own number (not a customer): named from its last connection (like Cloud)
+    expect(present().body).toBe(`hi @${me2.name}`);
+    expect(present().body).not.toContain(digits);
   });
 
   it('dev routes simulate messages, groups and a link scan per inbox', async () => {

@@ -686,7 +686,13 @@
         "done": "正在此处重新连接。",
         "hint": "在此处重新连接，并断开在其他地方打开的会话。"
       }
-    }
+    },
+    "error": {
+      "qrExpired": "二维码因无人扫描已过期。EzyChat 已停止生成新的二维码，以免反复请求 WhatsApp。",
+      "versionRefused": "WhatsApp 拒绝了此应用版本。EzyChat 正在自动获取新版本，几分钟后会重新连接。请不要重新关联手机。",
+      "authCorrupt": "此电脑上保存的 WhatsApp 登录已损坏。请重新关联手机以继续。"
+    },
+    "showNewQr": "显示新的二维码"
   },
   "tunnel": {
     "title": "手机访问",

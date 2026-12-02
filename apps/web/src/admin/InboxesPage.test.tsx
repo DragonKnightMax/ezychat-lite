@@ -504,6 +504,47 @@ describe('InboxesPage', () => {
     expect(await within(dialog).findByLabelText('WhatsApp link QR code')).toBeTruthy();
   });
 
+  it('stops at "QR expired" and starts a new link only when the admin asks', async () => {
+    const { calls, user } = setup({
+      list: {
+        inboxes: [
+          SALES,
+          { ...CATERING, status: { ...status('disconnected'), lastError: 'qr_expired' } },
+        ],
+        maxInboxes: 3,
+        canAdd: true,
+      },
+      respond: (url, init) =>
+        url === '/api/inboxes/2/wa/takeover' && init?.method === 'POST'
+          ? json(status('connecting'))
+          : undefined,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Edit · Catering' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('inbox-qr-expired')).toBeTruthy();
+    expect(within(dialog).getByText(/The QR code expired because nobody scanned it/)).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls('POST', '/api/inboxes/2/wa/takeover')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Show a new QR code' }));
+    await waitFor(() => expect(calls('POST', '/api/inboxes/2/wa/takeover')).toHaveLength(1));
+  });
+
+  it('explains a refused WhatsApp version on the inbox card', async () => {
+    const { user } = setup({
+      list: {
+        inboxes: [
+          SALES,
+          { ...CATERING, status: { ...status('connecting'), lastError: 'version_refused' } },
+        ],
+        maxInboxes: 3,
+        canAdd: true,
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Edit · Catering' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/WhatsApp is refusing this app version/)).toBeTruthy();
+  });
+
   it('never starts a link for an inbox that is not logged out', async () => {
     const { calls } = setup({
       list: { inboxes: [SALES, CATERING], maxInboxes: 3, canAdd: true },

@@ -25,6 +25,7 @@ import {
 import { InboxChip } from '../inbox/InboxChip';
 import { inboxCapabilities, inboxTypeOf } from '../inbox/reply-window';
 import { PhoneLink } from '../wa/PhoneLink';
+import { isQrExpired, isWaErrorCode, useWaErrorText } from '../wa/wa-error';
 import { Banner, PageHeader, ResponsiveDialog, StatusDot } from '@/components/app';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -834,7 +835,9 @@ function InboxLink({ inbox, justCreated }: Readonly<{ inbox: Inbox; justCreated:
     }
   }, [connected, relinking, unlinked]);
 
-  const showQr = relinking || (!connected && (justCreated || card.needsLink));
+  const qrExpired = isQrExpired(status);
+  const errorText = useWaErrorText();
+  const showQr = relinking || qrExpired || (!connected && (justCreated || card.needsLink));
 
   /**
    * A logged-out inbox has no connection (Log out, or the phone removed the device), so no QR code
@@ -855,6 +858,9 @@ function InboxLink({ inbox, justCreated }: Readonly<{ inbox: Inbox; justCreated:
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {action.error && <Banner tone="danger">{errorMessage(action.error)}</Banner>}
+      {!showQr && !connected && isWaErrorCode(status.lastError) && (
+        <Banner tone="warning">{errorText(status.lastError)}</Banner>
+      )}
       {!showQr && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <StatusDot
@@ -898,7 +904,18 @@ function InboxLink({ inbox, justCreated }: Readonly<{ inbox: Inbox; justCreated:
         </div>
       )}
       {status.state === 'logged_out' && <HiddenChatsNote info={hidden.data} />}
-      {showQr && <LinkPhone inboxId={inbox.id} status={status} />}
+      {showQr && (
+        <LinkPhone
+          inboxId={inbox.id}
+          status={status}
+          expired={qrExpired}
+          startingNewQr={startingLink}
+          onNewQr={() => {
+            action.reset();
+            startLink('takeover');
+          }}
+        />
+      )}
       <ConfirmDialog
         open={confirmRelink}
         title={t('whatsapp.actions.relink.title')}
@@ -924,7 +941,20 @@ function InboxLink({ inbox, justCreated }: Readonly<{ inbox: Inbox; justCreated:
 }
 
 /** QR code from the inbox status, the phone steps, and the pairing code as the other way. */
-function LinkPhone({ inboxId, status }: Readonly<{ inboxId: number; status: WaStatus }>) {
+function LinkPhone({
+  inboxId,
+  status,
+  expired,
+  startingNewQr,
+  onNewQr,
+}: Readonly<{
+  inboxId: number;
+  status: WaStatus;
+  /** Stopped after unscanned QR codes: a person asks for a new one (never automatic: ban risk). */
+  expired: boolean;
+  startingNewQr: boolean;
+  onNewQr: () => void;
+}>) {
   const { t } = useTranslation('admin');
   const qc = useQueryClient();
 
@@ -936,6 +966,45 @@ function LinkPhone({ inboxId, status }: Readonly<{ inboxId: number; status: WaSt
     return () => clearInterval(timer);
   }, [qc, inboxId]);
 
+  let linkBody: React.ReactNode;
+  if (status.state === 'qr' && status.qr) {
+    linkBody = (
+      // QR codes need a light quiet zone to scan reliably, even in dark mode.
+      <div className="rounded-lg border bg-card p-3 dark:bg-foreground">
+        <QRCodeSVG
+          value={status.qr}
+          size={208}
+          bgColor="transparent"
+          fgColor="currentColor"
+          className="h-auto w-full max-w-52 text-foreground dark:text-background"
+          aria-label={t('whatsapp.qrLabel')}
+        />
+      </div>
+    );
+  } else if (expired) {
+    linkBody = (
+      <div className="flex flex-col items-center gap-3" data-testid="inbox-qr-expired">
+        <output className="text-sm text-muted-foreground">{t('whatsapp.error.qrExpired')}</output>
+        <Button
+          type="button"
+          size="touch"
+          className="md:min-h-9"
+          disabled={startingNewQr}
+          aria-busy={startingNewQr || undefined}
+          onClick={onNewQr}
+        >
+          {t('whatsapp.showNewQr')}
+        </Button>
+      </div>
+    );
+  } else {
+    linkBody = (
+      <p role="status" className="text-sm text-muted-foreground" data-testid="inbox-qr-waiting">
+        {t('whatsapp.waitingQrTitle')}
+      </p>
+    );
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div
@@ -944,23 +1013,7 @@ function LinkPhone({ inboxId, status }: Readonly<{ inboxId: number; status: WaSt
       >
         <p className="font-medium">{t('inboxes.scanTitle')}</p>
         <p className="text-sm text-muted-foreground">{t('inboxes.scanSteps')}</p>
-        {status.state === 'qr' && status.qr ? (
-          // QR codes need a light quiet zone to scan reliably, even in dark mode.
-          <div className="rounded-lg border bg-card p-3 dark:bg-foreground">
-            <QRCodeSVG
-              value={status.qr}
-              size={208}
-              bgColor="transparent"
-              fgColor="currentColor"
-              className="h-auto w-full max-w-52 text-foreground dark:text-background"
-              aria-label={t('whatsapp.qrLabel')}
-            />
-          </div>
-        ) : (
-          <p role="status" className="text-sm text-muted-foreground" data-testid="inbox-qr-waiting">
-            {t('whatsapp.waitingQrTitle')}
-          </p>
-        )}
+        {linkBody}
       </div>
       <div className="flex min-w-0 flex-col gap-2">
         <p className="text-sm font-medium">{t('whatsapp.phoneTitle')}</p>

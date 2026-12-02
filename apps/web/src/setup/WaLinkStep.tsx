@@ -4,6 +4,7 @@ import { ArrowRight, CircleCheck, Loader2, QrCode, Smartphone } from 'lucide-rea
 import { Trans, useTranslation } from 'react-i18next';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PhoneLink } from '../wa/PhoneLink';
+import { useWaErrorText } from '../wa/wa-error';
 import { errorMessage } from '../api/client';
 import { useWaAction, useWaStatus } from '../api/queries';
 import { Banner, StatusDot, stateTone } from '@/components/app';
@@ -35,6 +36,7 @@ const isKnownState = (state: string): state is KnownState =>
 /** Shows the pairing QR (from wa status) until the number is linked. */
 export function WaLinkStep({ onContinue, onSkip }: WaLinkStepProps) {
   const { t } = useTranslation(['auth', 'common']);
+  const errorText = useWaErrorText();
   const wa = useWaStatus();
   const action = useWaAction();
   const s = wa.data;
@@ -83,7 +85,7 @@ export function WaLinkStep({ onContinue, onSkip }: WaLinkStepProps) {
     body = (
       <div className="flex flex-col gap-3">
         <Banner tone="warning" title={t(`setup.wa.stateTitles.${s.state}`)}>
-          {s.lastError ?? t('setup.wa.relinkHint')}
+          {errorText(s.lastError) ?? t('setup.wa.relinkHint')}
         </Banner>
         {action.error && <Banner tone="danger">{errorMessage(action.error)}</Banner>}
         <Button

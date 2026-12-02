@@ -30,6 +30,11 @@ export function defaultAdapterFactory(opts: {
   log: Logger;
   /** Dev runs with --max-inboxes: a fake phone that was never linked waits for its QR scan. */
   fakeScan?: boolean;
+  /** The WhatsApp Web version WhatsApp last accepted: read for a new adapter, saved on every open. */
+  waVersion?: {
+    saved(): [number, number, number] | undefined;
+    accepted(version: [number, number, number]): void;
+  };
 }): InboxAdapterFactory {
   return async (row) => {
     if (opts.fakeWa) {
@@ -43,6 +48,8 @@ export function defaultAdapterFactory(opts: {
     return createRealWaAdapter({
       authDir: join(opts.dataDir, row.auth_dir),
       historyDays: opts.historyDays,
+      initialWaVersion: opts.waVersion?.saved(),
+      onWaVersionAccepted: opts.waVersion?.accepted,
       logger:
         row.id === PRIMARY_INBOX_ID
           ? opts.log.child({ mod: 'wa' })

@@ -695,7 +695,13 @@
         "done": "Reconnecting here.",
         "hint": "Reconnect here and disconnect the session that was opened elsewhere."
       }
-    }
+    },
+    "error": {
+      "qrExpired": "The QR code expired because nobody scanned it. EzyChat stopped making new ones, so WhatsApp is not asked again and again.",
+      "versionRefused": "WhatsApp is refusing this app version. EzyChat is getting the new version by itself and reconnects in a few minutes. Do not link the phone again.",
+      "authCorrupt": "The saved WhatsApp login on this computer is damaged. Link the phone again to continue."
+    },
+    "showNewQr": "Show a new QR code"
   },
   "tunnel": {
     "title": "Phone access",

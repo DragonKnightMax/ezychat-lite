@@ -70,6 +70,10 @@ into AGENTS.md.
   files for U+200E/F, U+202A–202E, U+2066–2069, U+FEFF before pushing) and on a JSON key containing "password" (S2068,
   even a translation key, or a demo user's `password:` literal in an `e2e/*.mjs` script). Name such keys after what they
   mean (`unlockCodeInMessage`); a capture script creates extra users with `randomBytes` secrets or `DEMO_ADMIN`.
+- A passed SonarCloud gate can still carry new issues: read them from the public API
+  (`sonarcloud.io/api/issues/search?componentKeys=ossmalaysia_wa-team-inbox&pullRequest=<n>&issueStatuses=OPEN,CONFIRMED`)
+  and fix them in the same PR. One more branch in a long event handler (e.g. the adapter's `onConnectionUpdate`) passes
+  the 15-point complexity limit (S3776, Critical): put the new branch's work in its own method.
 - In a Playwright Test spec, `browser.newContext()` inherits the project's `storageState`: a second person's context
   starts signed in as the saved admin, so `/login` redirects and the sign-in waits until the test times out. Pass
   `storageState: { cookies: [], origins: [] }` for a fresh sign-in.
@@ -105,6 +109,12 @@ into AGENTS.md.
 - Repo scripts read GitHub through `gh api` REST only (cloud sessions answer every GraphQL call, `gh repo view` and
   `gh pr view` included, with 403; review threads come from `pulls/<n>/ccr/review_threads`). There `gh auth status`
   reports the token invalid while `gh api` works: test with a real `gh api` call, not `auth status`.
+- In a cloud container `npm run e2e` finds no browser when the repo's Playwright wants a newer Chromium revision than
+  `/opt/pw-browsers` holds (the config then falls back to a Chrome that is not there): link the wanted folders to the
+  installed ones (`chromium-<wanted>` and `chromium_headless_shell-<wanted>`), never `playwright install`. A WhatsApp
+  change can get a real check there without a phone: a Dev Build without `--fake-wa` on temp data reaches registration
+  and a QR, so a seeded old `wa_web_version` shows the 405 recovery and the canary. Run the release review a few
+  seconds after a push: at once, it can still score the old head.
 
 - A bug report with a screenshot of the live app shows real customers: rebuild the case with demo names,
   companies and numbers in tests, docs and commits; grep the branch for the real values before pushing.
@@ -1534,8 +1544,33 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
 - A `logged_out` adapter is stopped (no socket): a screen that shows "Waiting for QR code" for it must start a
   link (`takeover`/`connect`) itself, or the QR never comes (Admin → Inboxes did not, 2026-12-01).
 - Baileys reports every stream error it does not know (e.g. `<ack class="status" type="media"/>`) as 500
-  `badSession`: never wipe a login on one 500. Reconnect with the saved login and wipe only after
-  `BAD_SESSION_WIPE_AFTER` 500 closes in a row without an open (both live numbers needed a QR on 2026-12-01).
+  `badSession`: never wipe a login on 500 (Cloud's rule). Only 401 ends a login, and it backs up first (last 3 kept).
+- A 405 "Connection Failure" before any QR is a refused WhatsApp Web version: look the version up again with
+  `refresh({ force: true })` before the next attempt, and never let Baileys' GitHub fallback replace a known version
+  (2026-12-01: 4 h down on 3 numbers until a restart; the admin's Link again then wiped a valid login).
+- A forced version lookup names the version WhatsApp refused (`refresh({ force, refused })`): the version source is
+  shared by every inbox, so a second inbox's 405 for a version already replaced must look nothing up (a forced lookup
+  would let the lagging GitHub file put the old version back). Count a forced lookup as done only when it succeeded,
+  chain it after a lookup already running, and cache a page answer equal to the refused version only for the short time.
+- Save the WhatsApp Web version WhatsApp last accepted (setting `wa_web_version`, `initialWaVersion` /
+  `onWaVersionAccepted`) and seed the version source with it: a restart must never start from Baileys' bundled build.
+  The canary (`runWaCanary`, server `wa-canary.ts`) uses the same version source and browser identity as real inboxes,
+  keeps its login in memory only, and runs only while a number is linked: on a customer's computer every unlinked
+  registration is a request to WhatsApp from the linked number's address, so keep it rare (6 h, 30 min after a failure).
+- `connect()` must retry an `open()` that throws before any socket (auth folder locked): otherwise the inbox stays
+  "connecting" with no timer.
+- Never regenerate QR codes forever: after `QR_EXPIRED_STOP_AFTER` unscanned expiries the adapter stops
+  (`lastError: 'qr_expired'`) and a person asks for a new one; never auto-restart that state (ban risk).
+- Baileys' `useMultiFileAuthState` writes in place and turns a corrupt `creds.json` into a new identity: Lite uses
+  `file-auth-state.ts` (temp + fsync + rename, `creds.json.prev`, `AUTH_CREDS_CORRUPT` instead of new creds).
+- Show adapter `lastError` codes (`WA_ERROR`) through `wa/wa-error.ts`, never raw, and add new codes there in en/ms/zh-CN.
+- Never read the linked number's own LID or name only from the live session: save them on every open status
+  (`inboxes/own-identity.ts`, like Cloud `inbox_own_lids`/`inbox_own_names`), or tags of the number show digits while it is offline.
+- Every async step between loading a login and using or wiping it (version wait, backup copy) needs a
+  generation check (`lifecycle` in the adapter): a logout or relink in between must cancel it, never be undone by it.
+- Never delete temp files of a store another socket may still write (reconnect right after pairing): only old ones.
+  Windows renames need seconds of retries (antivirus); fsync only the login file, never every key.
+- libsignal prints session keys with `console.info`; `signal-log-guard.ts` drops those lines (service stdout is kept).
 - A WhatsApp ERROR ack is not proof a message was not sent: in a group it is one ack for the whole message even when
   only some members' devices failed. A later delivered/read receipt overrides it, and a Retry of a message that has a
   WhatsApp id re-sends under that same id (`WaSendOptions.messageId`), never a new one: a new id is a second copy.

@@ -73,9 +73,7 @@ it('keeps the dialog open on error, blocks duplicate submissions while pending a
   await user.click(screen.getByRole('button', { name: 'Resolve all open chats' }));
   mocks.resolve.isPending = true;
   view.rerender(<ResolveAllChatsCard />);
-  expect(
-    screen.getByRole('button', { name: /^Resolve all$/ }).hasAttribute('disabled'),
-  ).toBe(true);
+  expect(screen.getByRole('button', { name: /^Resolve all$/ }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByRole('button', { name: 'Cancel' }).hasAttribute('disabled')).toBe(true);
   Object.assign(mocks.resolve, { isPending: false, error: new Error('Cannot reach the server') });
   view.rerender(<ResolveAllChatsCard />);

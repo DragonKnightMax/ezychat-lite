@@ -12,6 +12,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An AI agent can pass an image to any connector tool that takes one: the customer's photo or an image another tool returned. The agent sees only a file handle; the app sends the picture itself.
 - Connector tools that change data have an "Allow in group chats" switch (off by default), so the AI can use them when it answers in a WhatsApp group.
 
+## [0.1.95] - 2026-12-01
+
+### Fixed
+
+- **WhatsApp recovers from a refused version in more cases.** When the look-up of the newest WhatsApp Web version fails once, EzyChat tries it again at the next refusal instead of waiting; with several numbers, one number's refusal never brings an older version back for the others; and a refusal that arrives while a look-up is already running is looked up again right after it.
+- **WhatsApp connects faster and more safely after a restart.** EzyChat remembers the WhatsApp Web version that WhatsApp last accepted and starts with it, instead of an older built-in one that WhatsApp may refuse.
+
+### Added
+
+- **A background check of the WhatsApp connection settings.** While a number is linked, EzyChat tests every 6 hours (no number, chat or message involved) that WhatsApp still accepts the app's version, writes the result to the log, and replaces a refused version at once, before a linked number has to reconnect.
+
+## [0.1.94] - 2026-12-01
+
+### Fixed
+
+- **Linking WhatsApp is safer.** A login saved right after scanning the QR is never lost to a quick reconnect, saving waits out antivirus file locks, Link again while the app is still connecting never reuses the old login, and an older backup of a working login is never deleted.
+- **A tag of your own number in a group shows your name again,** in every group, also right after a new link or while the number is logged out. It uses your WhatsApp name from the last connection, else your saved contact name, else the inbox name.
+
+## [0.1.93] - 2026-12-01
+
+### Fixed
+
+- **WhatsApp numbers stay linked through more WhatsApp errors.** An unfamiliar error from WhatsApp no longer ends a number's login, and a login WhatsApp really ends is backed up first.
+- **WhatsApp reconnects by itself when it refuses the app's version.** EzyChat now looks up the newest WhatsApp Web version at once after a refusal, instead of retrying the old one for hours.
+- **A number that cannot start connecting tries again.** Before, it could stay at "connecting" until EzyChat was restarted.
+- **WhatsApp encryption keys are never written to the service log.**
+- **No more endless QR codes.** When nobody scans, EzyChat stops after 3 codes and shows "Show a new QR code", so WhatsApp is not asked again and again.
+- **Link again waits while WhatsApp refuses the app version.** The screens say what is happening instead of an error code, so a working login is not thrown away by mistake.
+- **The WhatsApp login on disk survives a power cut.** It is saved safely with a backup copy; a damaged login is reported instead of quietly starting a new one.
+- **Group and contact names catch up by themselves** after the number connects. After this update, each linked number fetches its WhatsApp contact names once, about 30 seconds after it connects.
+
 ## [0.1.92] - 2026-12-01
 
 ### Fixed

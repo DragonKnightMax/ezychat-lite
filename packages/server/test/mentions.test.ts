@@ -1,3 +1,4 @@
+import { ownIdentityKey } from '../src/inboxes/own-identity.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WaIncomingMessage } from '@ezychat/wa';
 import { makeTestApp, type TestApp } from './helpers.js';
@@ -283,9 +284,38 @@ describe('mentions of the linked WhatsApp account', () => {
     );
   });
 
-  it('keeps the number when the account has no WhatsApp name', async () => {
+  it('names the account after its inbox when it has no WhatsApp name (like Cloud)', async () => {
     t.wa.simulateStatus({ me: { jid: '60000000000@s.whatsapp.net', name: null, lid: ME_LID } });
+    t.ctx.settings.set(ownIdentityKey(1), undefined); // never had a WhatsApp name
+    const inboxName = t.ctx.inboxes.repo.get(1)!.name;
     const body = `@${ME_LID.split('@')[0]} hello`;
-    expect((await incoming('me-noname', body, { mentionedJids: [ME_LID] }))?.body).toBe(body);
+    expect((await incoming('me-noname', body, { mentionedJids: [ME_LID] }))?.body).toBe(
+      `@${inboxName} hello`,
+    );
+  });
+
+  it('uses a saved contact name of the number before the inbox name (fresh link, no WhatsApp name yet)', async () => {
+    t.wa.simulateStatus({ me: { jid: '60000000000@s.whatsapp.net', name: null, lid: ME_LID } });
+    t.ctx.settings.set(ownIdentityKey(1), undefined);
+    getChats(t.ctx).upsertContacts([
+      { jid: '60000000000@s.whatsapp.net', pushName: null, savedName: 'Jazz Tong' },
+    ]);
+    const body = `@${ME_LID.split('@')[0]} hi`;
+    expect((await incoming('me-contact', body, { mentionedJids: [ME_LID] }))?.body).toBe(
+      '@Jazz Tong hi',
+    );
+  });
+
+  it('still names the account after it was logged out, from its last connection', async () => {
+    t.wa.simulateStatus({
+      state: 'open',
+      me: { jid: '60000000000@s.whatsapp.net', name: 'Jazz Tong', lid: ME_LID },
+    });
+    t.wa.simulateStatus({ state: 'logged_out', me: null });
+    expect(t.wa.status.me).toBeNull();
+    const result = await incoming('me-offline', `@${ME_LID.split('@')[0]} @60000000000`, {
+      mentionedJids: [ME_LID, '60000000000@s.whatsapp.net'],
+    });
+    expect(result?.body).toBe('@Jazz Tong @Jazz Tong');
   });
 });

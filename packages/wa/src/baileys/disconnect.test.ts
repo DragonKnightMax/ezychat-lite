@@ -5,7 +5,8 @@ describe('classifyDisconnect', () => {
   it.each([
     [401, 'logged_out'],
     [440, 'replaced'],
-    [500, 'bad_session'],
+    [500, 'reconnect'],
+    [405, 'reconnect'],
     [403, 'blocked'],
     [411, 'blocked'],
     [515, 'reconnect'],
