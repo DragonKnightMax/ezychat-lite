@@ -1603,6 +1603,22 @@ describe('customer images', () => {
     expect(second.images).toEqual([{ mime: 'image/png', base64: PNG.toString('base64') }]);
   });
 
+  it('attaches the photo with no Business context when a look-up tool is allowed', async () => {
+    clock();
+    const ai = t.ctx.services.ai!;
+    const doc = ai.status().documents[0]!;
+    ai.removeDocument(null, doc.id, actor);
+    t.ctx.services.connectorMcp = {
+      lookupsAvailable: () => true,
+      turnConnectors: () => [],
+      timeZone: () => 'UTC',
+    } as never;
+    await incomingMedia('photo', { caption: 'Is this in stock?' });
+    await vi.advanceTimersByTimeAsync(AI_FALLBACK_MS);
+    expect(provider.generate).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(provider.generate).mock.calls[0]![2].images).toHaveLength(1);
+  });
+
   it('attaches at most the newest three images of the batch, in order', async () => {
     clock();
     const bytes = (n: number) => Buffer.concat([PNG, Buffer.from(`#${n}`)]);

@@ -2023,7 +2023,7 @@ export function createAiService(
         const document = customer.type === 'document';
         if (
           (customer.type === 'text' || customer.type === 'image' || voice || document) &&
-          knowledge.trim()
+          (knowledge.trim() || agentLookupsAvailable(ctx, 'sales', agent.id))
         )
           files = await batchFiles(batch, agent.id, controller.signal);
         if (!owned()) return;

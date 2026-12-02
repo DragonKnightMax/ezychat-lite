@@ -130,6 +130,7 @@ const COLOURS = [
   [230, 190, 40],
   [150, 80, 200],
   [240, 120, 30],
+  [40, 190, 190],
 ];
 const image = (i) => {
   const bytes = makePng(COLOURS[i]);
@@ -388,7 +389,7 @@ async function setUp() {
   if (saved.status !== 200) throw new Error(`agent not saved: ${saved.status}`);
   const groups = await api('PUT', `/ai/agents/${agent.id}/groups`, { enabled: true });
   if (groups.status !== 200) throw new Error(`groups switch failed: ${groups.status}`);
-  // A direct reply reads photos only when the agent has Business context text (groups also with look-up tools).
+  // Business context text is added first; the last phase removes it (a direct agent with tools still reads photos).
   const added = await api('POST', `/ai/agents/${agent.id}/documents/text`, {
     name: 'Eval shop',
     text: 'We are a small shop. Customers send receipts and photos of their purchases.',
@@ -462,6 +463,23 @@ const CASES = [
         'content type is image/png',
         mine.length === 1 && mine[0].contentType === 'image/png',
         mine[0]?.contentType,
+      ],
+    ],
+  },
+  {
+    id: 'direct-submit-no-context',
+    image: 6,
+    phaseC: true,
+    async run(i, img) {
+      const jid = `60188${stamp}${i}@s.whatsapp.net`;
+      await incoming(jid, 'Hi, please submit this receipt for me', img);
+      return { jid, texts: await awaitAgent(jid), images: [img] };
+    },
+    checks: ({ calls: mine, images: [img] }) => [
+      [
+        'with no Business context, submit_screenshot called once with this image',
+        mine.length === 1 && mine[0].sha === img.sha,
+        `${mine.length} calls`,
       ],
     ],
   },
@@ -620,12 +638,19 @@ let note = '';
 try {
   await setUp();
   await runPhase(
-    CASES.filter((c) => !c.phaseB),
+    CASES.filter((c) => !c.phaseB && !c.phaseC),
     true,
   );
   await runPhase(
     CASES.filter((c) => c.phaseB),
     false,
+  );
+  // A direct agent with look-up tools but no Business context text still reads photos.
+  await api('DELETE', `/ai/agents/${agent.id}/documents/${contextId}`);
+  contextId = null;
+  await runPhase(
+    CASES.filter((c) => c.phaseC),
+    true,
   );
   if (!groupSwitch)
     note = ' (this app has no "Allow in group chats" switch: group cases ran without it)';
