@@ -1,10 +1,11 @@
 name: Promote release
 
-# Owner rule 2026-11-20 (docs/release.md §3): every release is held as a complete draft; "latest" (the in-app updater,
-# GitHub releases/latest and its permanent download links) stays on the newest version whose installers McAfee has
-# cleared (Whitelisted, or the owner's Passed, in anchorsprint/ezychat-enterprise docs/antivirus-allowlist.md).
-# This workflow makes one cleared version the newest published release and Latest. Started on main by a user with
-# write access, `confirm` equal to `version` and `mcafee_cleared` ticked; every check runs before the first write.
+# Owner rule 2026-12-02 (docs/release.md §3): every release is built as a complete draft and promoted at once on the
+# owner's "release"; the McAfee submit follows the promote (it replaces the hold-until-cleared rule of 2026-11-20).
+# This workflow makes one version the newest published release and Latest ("latest" = the in-app updater, GitHub
+# releases/latest and its permanent download links). Started on main by a user with write access, `confirm` equal to
+# `version` and `mcafee_cleared` ticked (the input keeps its name; it now means "the owner said release"); every check
+# runs before the first write.
 #
 # - Normal: publish the held draft v<version> (complete, newer than every published release).
 # - hold_newer (switch-over, or a promoted version McAfee later flags): v<version> may already be published; every
@@ -15,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Held version whose installers McAfee cleared, x.y.z (e.g. 0.1.83)
+        description: Draft version to make Latest, x.y.z (e.g. 0.1.95)
         required: true
         type: string
       confirm:
@@ -23,7 +24,7 @@ on:
         required: true
         type: string
       mcafee_cleared:
-        description: Every installer of this version (Windows, Mac Apple silicon, Mac Intel) is Whitelisted or Passed
+        description: The owner said release for this version (promote first, McAfee submit after)
         required: true
         type: boolean
         default: false
@@ -67,7 +68,7 @@ jobs:
             exit 1
           fi
           if [ "$CLEARED" != "true" ]; then
-            echo "::error::tick mcafee_cleared only when every installer of v$VERSION is Whitelisted or Passed"
+            echo "::error::tick mcafee_cleared only when the owner said release for v$VERSION"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

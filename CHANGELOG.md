@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In a group, such a change acts only for the member the AI is answering: only that member's photos can be passed on, and "yes" or details from other members never count. When the AI cannot tell which single member it answers, it does not offer change tools in that group turn.
 - `@ezychat/server` exports `audit` for extensions that write their own audit rows.
 
+### Fixed
+
+- **Forwarding several files on Windows never mixes them up.** Two different files of the same size, saved in the same moment, could be treated as one file, so WhatsApp could re-use one upload for the other.
+
 ## [0.1.95] - 2026-12-01
 
 ### Fixed

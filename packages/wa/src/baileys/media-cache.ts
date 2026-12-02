@@ -23,7 +23,7 @@ export class MediaCache implements CacheStore {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** `<type>:<path>` → `<type>:<dev>:<ino>:<size>:<ctime>`, or null for anything else. */
+  /** `<type>:<path>` → `<type>:<dev>:<ino>:<size>:<ctime in ns>` (exact, read as bigint), or null for anything else. */
   static fileKey(key: string): string | null {
     const i = key.indexOf(':');
     if (i <= 0) return null;
@@ -31,9 +31,11 @@ export class MediaCache implements CacheStore {
     const path = key.slice(i + 1);
     if (!path || /^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return null; // a web address
     try {
-      const st = statSync(path);
+      // bigint: an NTFS file id is a 64-bit number, and as a plain number two files made together can
+      // round to the same id (with the same size and millisecond, one upload was re-used for another file).
+      const st = statSync(path, { bigint: true });
       if (!st.isFile()) return null;
-      return `${type}:${st.dev}:${st.ino}:${st.size}:${st.ctimeMs}`;
+      return `${type}:${st.dev}:${st.ino}:${st.size}:${st.ctimeNs}`;
     } catch {
       return null;
     }

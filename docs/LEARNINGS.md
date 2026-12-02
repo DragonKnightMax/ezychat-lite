@@ -115,6 +115,11 @@ into AGENTS.md.
   change can get a real check there without a phone: a Dev Build without `--fake-wa` on temp data reaches registration
   and a QR, so a seeded old `wa_web_version` shows the 405 recovery and the canary. Run the release review a few
   seconds after a push: at once, it can still score the old head.
+- McAfee's allowlisting form refuses a cloud container (403 "Access Denied" from its edge before the form loads): the
+  submit runs on the owner's PC, and a cloud session reports the files as "Not submitted", never works around it.
+  A cloud session also cannot merge here (the GitHub connection answers 403 or 404): ask the owner to click merge.
+- A version bump inside a feature PR changes `package.json`, which resets the release review's recorded e2e, Dev
+  Build and real-part evidence: run those checks after the bump, or bump in a separate release PR.
 
 - A bug report with a screenshot of the live app shows real customers: rebuild the case with demo names,
   companies and numbers in tests, docs and commits; grep the branch for the real values before pushing.
@@ -1659,6 +1664,9 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
   socket's `mediaCache`; the cache key is media type + url (`Utils/messages.js`), so a Buffer never hits it and every
   copy uploads again. WhatsApp publishes size limits only for the Business API (video 16 MB, document 100 MB); a linked
   phone's video limit is unpublished: measure it in a Dev Build before coding a value.
+- A file's identity on disk needs `statSync(path, { bigint: true })`: an NTFS file id is 64-bit, and as a plain number
+  two files made together round to the same `ino` (same size and millisecond too: the media cache re-used one upload
+  for another file, and its test failed on Windows only now and then). Use `ctimeNs`, not `ctimeMs`.
 
 ## AI sales agent
 

@@ -63,4 +63,18 @@ describe('MediaCache', () => {
     cache.flushAll();
     expect(cache.size).toBe(0);
   });
+
+  it("reads the file id exactly: two ids that differ only below a plain number's precision stay apart", () => {
+    const d = folder();
+    const p = join(d, 'x.jpg');
+    writeFileSync(p, 'x');
+    const key = MediaCache.fileKey(`image:${p}`)!;
+    const parts = key.split(':');
+    // dev, ino, size and change time are whole numbers written in full (no exponent, no rounding)
+    expect(parts).toHaveLength(5);
+    for (const n of parts.slice(1)) expect(n).toMatch(/^\d+$/);
+    expect(parts[3]).toBe('1');
+    // the change time is in nanoseconds, not milliseconds
+    expect(parts[4]!.length).toBeGreaterThanOrEqual(16);
+  });
 });
