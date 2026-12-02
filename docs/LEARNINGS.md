@@ -115,6 +115,11 @@ into AGENTS.md.
   change can get a real check there without a phone: a Dev Build without `--fake-wa` on temp data reaches registration
   and a QR, so a seeded old `wa_web_version` shows the 405 recovery and the canary. Run the release review a few
   seconds after a push: at once, it can still score the old head.
+- McAfee's allowlisting form refuses a cloud container (403 "Access Denied" from its edge before the form loads): the
+  submit runs on the owner's PC, and a cloud session reports the files as "Not submitted", never works around it.
+  A cloud session also cannot merge here (the GitHub connection answers 403 or 404): ask the owner to click merge.
+- A version bump inside a feature PR changes `package.json`, which resets the release review's recorded e2e, Dev
+  Build and real-part evidence: run those checks after the bump, or bump in a separate release PR.
 
 - A bug report with a screenshot of the live app shows real customers: rebuild the case with demo names,
   companies and numbers in tests, docs and commits; grep the branch for the real values before pushing.

@@ -35,16 +35,17 @@ On the merge commit, an annotated tag: `git tag -a v<version> <commit> -m "EzyCh
 | `release.yml`          | Builds Windows x64 (signed through Azure), macOS arm64 and macOS x64 on GitHub-hosted runners; smoke-tests the packaged server; creates a **draft pre-release** with the notes from `CHANGELOG.md` and uploads each installer twice: the versioned file (`EzyChat-Lite-<version>-win-x64.exe`, used by the in-app updater) and a copy without the version (`EzyChat-Lite-win-x64.exe`, for permanent download links). |
 | `publish-packages.yml` | Publishes `@ezychat/shared`, `wa`, `server`, `web`, `desktop` to npm (trusted publishing). Enterprise needs these.                                                                                                                                                                                                                                                                                                    |
 
-## 3. Hold, then promote (owner rule, 2026-11-20)
+## 3. Promote first, McAfee after (owner rule, 2026-12-02)
 
-Releases go out daily, but **"latest" stays on the newest version whose installers McAfee has cleared**: every
-installer (Windows, Mac Apple silicon, Mac Intel) is **Whitelisted** or the owner's **Passed** in
-`anchorsprint/ezychat-enterprise` → `docs/antivirus-allowlist.md`. **Mac 5-day rule** (owner rule, 2026-11-22): a Mac
-installer counts as cleared when it was Submitted 5 or more days ago and McAfee has not answered that it is
-detected; the Windows installer still needs Whitelisted or Passed. "Latest" means the in-app updater, GitHub
-`releases/latest` and the permanent links in §5. So a new version is built, tagged and published to npm, then
-**held as a complete draft**; **Promote release** publishes it once McAfee clears it. Installed apps are usually one
-release behind the newest build.
+A new version is built, tagged and published to npm as a **complete draft**, then **promoted at once**: the owner's
+"release" covers the promote. The installers go to McAfee after the promote, and the allowlist record
+(`anchorsprint/ezychat-enterprise` → `docs/antivirus-allowlist.md`) and the website's security mark follow McAfee's
+answers. "Latest" means the in-app updater, GitHub `releases/latest` and the permanent links in §5.
+
+This replaces the rule of 2026-11-20 (hold every release until McAfee cleared all its installers, with the Mac 5-day
+rule of 2026-11-22). Why: a fix that customers need (the WhatsApp version refusals of 2026-12-01) must not wait for an
+outside answer that takes days. McAfee's answer no longer gates "latest"; it still decides the website's scan mark and
+download pin (§6). A version McAfee flags after its promote is handled with `hold_newer` (below) and a new version.
 
 Why a draft and not a pre-release or "not latest": the in-app updater (`apps/desktop/src/update-checker.ts`) reads
 the whole release list (`GET /repos/…/releases`), never `releases/latest`, so GitHub's Latest flag does not hold it;
@@ -52,23 +53,24 @@ and a 0.x install also takes a published GitHub pre-release (`allowPreview` is o
 state every shipped updater ignores (`draft !== false` → skipped), and drafts are not listed publicly at all. The
 contract is pinned by a test in `update-checker.test.ts` ("holds a 0.x install on the cleared version…").
 
-1. Check the held draft: `gh release view v<version>` — 6 installer files (3 versioned + 3 copies) and the notes.
+1. Check the draft: `gh release view v<version>` — 6 installer files (3 versioned + 3 copies) and the notes.
    `release.yml` checks this itself and says so in its run summary. Check npm: `npm view @ezychat/server version`.
-2. Submit the installers to McAfee (`submit-installers` skill; it downloads a draft's files through the API). The
-   owner's "release" covers this submit, and the session that released the version does it at once (owner rule,
-   2026-11-22). The release is not done while any of its 3 installers is "Not submitted" in the record.
-3. When McAfee clears **all** installers of the version, start **Promote release**
-   (`.github/workflows/promote-release.yml`) on `main`:
+2. Start **Promote release** (`.github/workflows/promote-release.yml`) on `main`:
    `gh workflow run promote-release.yml --ref main -f version=<version> -f confirm=<version> -f mcafee_cleared=true -f hold_newer=false`
-   (or Actions → Promote release → Run workflow; an agent may start it through the GitHub tools when the owner has
-   said the version is cleared). It checks the draft (`scripts/release-publish.mjs promote`: 6 installers, notes,
+   (or Actions → Promote release → Run workflow; from a cloud session, the REST dispatch of that workflow with the
+   same inputs). The input is still named `mcafee_cleared`: since 2026-12-02 ticking it means "the owner said
+   release", not a McAfee answer. It checks the draft (`scripts/release-publish.mjs promote`: 6 installers, notes,
    newer than every published release), publishes it in one call (`--draft=false --prerelease=false --latest`) and
    fails unless `releases/latest` and the newest published release are the new tag. Installed apps update at their
    next check and jump straight to it (never through older versions: every upgrade step lives in a migration or
-   start-up code, see `AGENTS.md`), so promoting a newer cleared version also covers the held ones before it.
-4. Then the website PR: calendar ✓ and the download pin (`submit-installers`, "Answers").
+   start-up code, see `AGENTS.md`), so promoting a version also covers the unpromoted drafts before it.
+3. Submit the installers to McAfee (`submit-installers` skill). The owner's "release" covers this submit. McAfee's
+   site refuses cloud containers, so the submit runs on the owner's PC; a cloud session that released a version says
+   so and lists the 3 files as "Not submitted" until the owner has run it. Record every submit in the allowlist.
+4. Then the website PR for the day (§6). When McAfee answers: the calendar ✓ and the download pin
+   (`submit-installers`, "Answers").
 
-`hold_newer=true` is only for going back to an older cleared version: a promoted version that McAfee later flags,
+`hold_newer=true` is only for going back to an older version: a promoted version that McAfee later flags,
 or the switch-over to this rule. It turns every newer **published** release back into a draft first (refused
 without it). Installed apps never downgrade, so apps already on the newer version keep it; it only stops it
 reaching the others. Promoting the newer version later publishes it again. Never delete a release (§6).
@@ -95,7 +97,7 @@ Steps 2 and 3 run in GitHub Actions from one start, so a cloud session (which ca
 3. `release.yml` builds the three installers as before. Its `publish` job ("Check the held draft") runs only when
    every build succeeded, only for a dispatch with `publish=true` on the tag itself, and checks the draft
    (`scripts/release-publish.mjs`: 6 installer files, not empty, notes from `release-notes.mjs`). It **does not
-   publish**: the draft is held until McAfee clears it and Promote release publishes it (§3). A failure means the
+   publish**: Promote release publishes the draft (§3, started right after this check). A failure means the
    draft is incomplete: fix it or rebuild with
    `gh workflow run release.yml --ref v<version> -f ref=v<version> -f publish=true`.
 4. Check npm (`npm view @ezychat/server version`): the npm publish runs beside the build and does not hold
@@ -118,8 +120,8 @@ the draft unpublished); either way the draft becomes public only through §3.
 | `…/releases/latest/download/EzyChat-Lite-mac-x64.dmg`                                           | Newest Mac installer (Intel)                                                                 |
 | `https://github.com/ossmalaysia/ezychat-lite/releases/latest`                                   | The newest release page                                                                      |
 
-GitHub's `latest` counts only published, non-pre-release releases, so these links give the newest version McAfee
-has cleared: a new version reaches them only through Promote release (§3). Never rename the copies: shared links
+GitHub's `latest` counts only published, non-pre-release releases, so these links give the newest promoted version:
+a new version reaches them only through Promote release (§3). Never rename the copies: shared links
 depend on them.
 
 ## 6. After the release
@@ -130,8 +132,8 @@ depend on them.
 - Update `docs/backlog.md` for items the release closed.
 - **Antivirus:** a release has new files with new hashes. When the owner asks, report them to McAfee with the
   `submit-installers` skill (`node scripts/mcafee-submit.mjs --edition all`: Lite and Enterprise, Windows and both Macs).
-  When McAfee clears every file of a version: Promote release (§3; Enterprise: its `promote-release`), then the
-  website PR (calendar ✓ and the download pin).
+  The promote does not wait for the answer (§3). When McAfee clears every file of a version: the website PR
+  (calendar ✓ and the download pin).
 - **Website release page** (owner rule): on release day, after Enterprise is out too, open one
   ossmalaysia/ezychat-website PR that adds the day to `/releases`: rows in `src/lib/release-calendar.json`
   written in plain words from this CHANGELOG section (and Enterprise's), shipped `upcoming` items moved into
