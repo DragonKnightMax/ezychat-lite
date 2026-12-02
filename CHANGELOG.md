@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.96] - 2026-12-02
+
 ### Fixed
 
 - **Forwarding several files on Windows never mixes them up.** Two different files of the same size, saved in the same moment, could be treated as one file, so WhatsApp could re-use one upload for the other.
