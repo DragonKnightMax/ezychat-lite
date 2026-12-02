@@ -1075,7 +1075,8 @@ export function createConnectorMcpService(ctx: AppContext, options: ConnectorMcp
       releaseCall(ctx.db, reservation);
     },
 
-    customerTexts: (chatJid: string) => customerTexts(ctx.db, chatJid),
+    customerTexts: (chatJid: string, senderJids?: readonly string[]) =>
+      customerTexts(ctx.db, chatJid, undefined, senderJids),
 
     /** The saved contact's name, email and phone numbers (for `fromCustomer`). */
     savedContact(chatJid: string): string[] {

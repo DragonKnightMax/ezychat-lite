@@ -103,7 +103,8 @@ about 1.3 million characters of base64), so core keeps the bytes and shows the m
 - **Out:** a string property with JSON Schema `contentEncoding: "base64"` is a file field (the bounded schema keeps that
   marker and `contentMediaType`). The model sees a handle string (description added); on call `swapFileHandles` checks
   the handle belongs to this turn and chat, swaps in the base64, and fills the object's sibling `content_type` /
-  `mime_type` string property (hidden from the model) with the sniffed type. A field's own `contentMediaType` must fit
+  `mime_type` string property (hidden from the model) with the sniffed type, for each item of an array too. A
+  `["string","null"]` field counts; `null` means not given. A field's own `contentMediaType` must fit
   the sniffed type (`image/*` allowed), else the model gets a message. There is no property-name fallback (`*_base64`).
   Order in `mcp/tools.ts`: `cleanArgs` against the model's schema → guards (which never see the bytes) → swap → call.
   A partner connection cached before this change has no marker until it is reconnected or its tools are refreshed.
@@ -114,9 +115,14 @@ about 1.3 million characters of base64), so core keeps the bytes and shows the m
   through; Try it, scheduled tasks and previews never pass it, and a write tool still reports "Test only" without a chat.
   The tool's own guards (confirm first, value from, limits) still apply in a group: `confirmFirst` needs a customer
   message after the AI's reply in that chat, so an admin who allows a guarded tool in groups should expect that rule.
+  **A group write acts for the asking member only** (decision 2026-12-02): the member the turn answers is the batch's
+  single sender (`record.personJids`, alias-resolved; `asker` in `agentTurnTools`). Without exactly one, no write tool is
+  offered in that turn (fail closed). With one: only that member's images (and tool-returned ones) can be passed to a
+  write tool and only those are listed to the model; `confirmFirst` and `fromCustomer` read only that member's messages
+  (`askerJids` in `GuardInput`, the alias group of the asker). A direct chat is unchanged.
 - **Extensions** (`AgentToolsInput`, all optional, so older extensions and older cores keep working): `files`
   (`add(bytes)` → `{handle, mime, size}` or null; `resolve(handle)` → bytes + sniffed type or a message) is the same store
-  as above, bound to this turn's chat; `group` (a group turn) and `groupWriteAllowed(toolName)` say which of the
+  as above, bound to this turn's chat; `group` (a group turn), `asker` (the member being answered, null when not exactly one; `files.resolve` then refuses other members' images and `groupWriteAllowed` is false) and `groupWriteAllowed(toolName)` say which of the
   extension's own write tools an admin allowed in group chats. The switch lives in the same table under the pseudo
   connector id `ext:<extension name>` (`setGroupWriteAllowed`, `groupWriteAllowed` in `connectors/mcp/repo.ts`); core has
   no UI for an extension's tools, so the extension sets it from its own admin page. `lookupsOnly` stays `true` in a

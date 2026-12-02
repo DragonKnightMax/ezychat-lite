@@ -47,6 +47,8 @@ export interface SkippedFile {
 
 export interface PromptFiles {
   images: AiPromptImage[];
+  /** Who sent each image (raw sender JID, null when unknown), same order as `images`. */
+  imageSenders: Array<string | null>;
   pdfs: AiPromptPdf[];
   /** Files of the batch the model was not given (type, size, pages, safety or over the limit), for the prompt note. */
   skipped: SkippedFile[];
@@ -102,6 +104,7 @@ export async function collectPromptFiles(
   );
   return {
     images: found.images.toReversed(),
+    imageSenders: found.imageSenders.toReversed(),
     pdfs: pdfs.toReversed(),
     skipped: found.skipped.toReversed(),
   };
@@ -110,6 +113,7 @@ export async function collectPromptFiles(
 /** The files found so far (newest first) and the limits they fill. */
 class FoundFiles {
   readonly images: AiPromptImage[] = [];
+  readonly imageSenders: Array<string | null> = [];
   readonly pdfs: Array<Omit<AiPromptPdf, 'text'> & { buffer: Buffer }> = [];
   readonly skipped: SkippedFile[] = [];
   constructor(
@@ -148,7 +152,10 @@ class FoundFiles {
       this.skipped.push({ messageId: id, reason: read.reason, ...kindOf(read) });
     } else if (read.kind === 'image') {
       if (this.full('image')) this.skipped.push({ messageId: id, reason: 'limit', kind: 'photo' });
-      else this.images.push(read.image);
+      else {
+        this.images.push(read.image);
+        this.imageSenders.push(message.senderJid ?? null);
+      }
     } else if (this.full('pdf')) {
       this.skipped.push({ messageId: id, reason: 'limit', kind: 'PDF' });
     } else {

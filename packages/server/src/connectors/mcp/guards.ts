@@ -37,6 +37,11 @@ export interface GuardInput {
   settingDefs: readonly ConnectorSetting[];
   timeZone: string;
   now: number;
+  /**
+   * A group turn: the JIDs of the member being answered. confirmFirst reads only their messages
+   * (and `customerTexts` is limited to them by the caller). Absent: a direct chat.
+   */
+  askerJids?: readonly string[];
   /** The customer's own messages in this chat (text and transcripts). */
   customerTexts: () => readonly string[];
   /** The saved contact's name, email and phone numbers. */
@@ -192,7 +197,8 @@ export function checkGuards(input: GuardInput): GuardResult {
     // this turn; with no reply yet there was nothing to confirm. One confirmation, one change: a
     // regenerated reply or a second call never reuses it.
     const proposal = lastAiReplyAt(db, chatJid, input.aiUserId);
-    consentMessageId = proposal === null ? null : customerMessageSince(db, chatJid, proposal);
+    consentMessageId =
+      proposal === null ? null : customerMessageSince(db, chatJid, proposal, input.askerJids);
     if (consentMessageId === null || consentUsed(db, connectorId, name, chatJid, consentMessageId))
       return { ok: false, reason: 'confirm_first' };
   }

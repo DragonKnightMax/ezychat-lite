@@ -417,6 +417,36 @@ describe('Reads every message', { timeout: 30_000 }, () => {
     expect(agentForChat(t.ctx, G)?.id).toBe(claims.id);
   });
 
+  it('tells the turn who sent each photo, so a group write can use the own images only', async () => {
+    await listening();
+    const PNG = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from('pixels'),
+    ]);
+    await getMessages(t.ctx).ingest(
+      {
+        id: 'photo-1',
+        chatJid: G,
+        body: 'Claim INV-1',
+        type: 'image',
+        fromMe: false,
+        senderJid: FARAH,
+        senderName: 'Farah Aziz',
+        timestamp: Date.now(),
+        quotedId: null,
+        media: { mime: 'image/png', fileName: null, download: async () => PNG },
+      },
+      'live',
+    );
+    await vi.advanceTimersByTimeAsync(AI_GROUP_LISTEN_WINDOW_MS + 100);
+    expect(turnOptions.at(-1)).toMatchObject({
+      group: true,
+      imageSenders: [FARAH],
+      record: { personJids: [FARAH] },
+    });
+    expect((turnOptions.at(-1)!.images as unknown[]).length).toBe(1);
+  });
+
   it('sends nothing on no_reply and ignores history, own and AI messages', async () => {
     await listening();
     decide = () => ({ reply: '', action: 'no_reply', handoffReason: null });

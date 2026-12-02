@@ -66,9 +66,11 @@ const SCHEMAS: Record<string, PartnerTool> = {
 /** What the partner returns for `get_shot`, and the calls it received. */
 let shotResult: unknown;
 const sent: Array<{ name: string; args: Record<string, unknown> }> = [];
+const textsAsked: unknown[][] = [];
 
 async function setUp(extensions: ServerExtension[] = []) {
   sent.length = 0;
+  textsAsked.length = 0;
   shotResult = { kind: 'ok', text: 'here', structured: undefined, images: [PNG] };
   t = await makeTestApp({ extensions });
   const auth = t.ctx.services.auth!;
@@ -110,8 +112,11 @@ async function setUp(extensions: ServerExtension[] = []) {
     recordCall: () => 1,
     releaseCall: () => {},
     recordValues: () => {},
-    customerTexts: () => [],
-    savedContact: () => null,
+    customerTexts: (...args: unknown[]) => {
+      textsAsked.push(args);
+      return [];
+    },
+    savedContact: () => [],
     lookupsAvailable: () => true,
     callTool: vi.fn(async (_open: unknown, name: string, args: Record<string, unknown>) => {
       sent.push({ name, args });
@@ -144,6 +149,15 @@ async function turn(
   return { ...result, call };
 }
 
+const aina = '60111@s.whatsapp.net';
+const budi = '60222@s.whatsapp.net';
+/** The sheet record of a group batch: the people who sent it. */
+const from = (...personJids: string[]) => ({
+  personJids,
+  messageIds: ['m1'],
+  filesGiven: true,
+  fileNames: [],
+});
 const SUBMIT_NAME = 'pics__submit_receipt';
 const SHOT_NAME = 'pics__get_shot';
 const png = { mime: 'image/png', base64: PNG.toString('base64') };
@@ -218,10 +232,10 @@ describe('an image a tool returned', () => {
 describe('write tools in group chats', () => {
   it('leaves a write tool out of a group turn unless an admin allowed it', async () => {
     const ctl = await setUp();
-    const off = await turn({ lookupsOnly: true, group: true });
+    const off = await turn({ lookupsOnly: true, group: true, record: from(aina) });
     expect(Object.keys(off.tools)).toEqual([SHOT_NAME]);
     ctl.allowGroup(true);
-    const on = await turn({ lookupsOnly: true, group: true });
+    const on = await turn({ lookupsOnly: true, group: true, record: from(aina) });
     expect(Object.keys(on.tools).sort()).toEqual([SHOT_NAME, SUBMIT_NAME].sort());
     // a plain look-ups-only turn (scheduled task, preview) never gets it
     const plain = await turn({ lookupsOnly: true });
@@ -231,10 +245,60 @@ describe('write tools in group chats', () => {
   it('never writes in Try it (no chat), even with the group switch on', async () => {
     const ctl = await setUp();
     ctl.allowGroup(true);
-    const tryIt = await turn({ lookupsOnly: true, group: true }, { chatJid: null });
+    const tryIt = await turn(
+      { lookupsOnly: true, group: true, record: from(aina) },
+      { chatJid: null },
+    );
     const out = await tryIt.call(SUBMIT_NAME, { note: 'n', image: 'file_1' });
     expect(out).toMatch(/Test only/);
     expect(sent).toEqual([]);
+  });
+});
+
+describe('a write in a group acts for the asking member only', () => {
+  const two = { lookupsOnly: true, group: true, images: [png, png], imageSenders: [aina, budi] };
+
+  it('refuses the image of another member and lists only the asking member images', async () => {
+    const ctl = await setUp();
+    ctl.allowGroup(true);
+    const turnNow = await turn({ ...two, record: from(aina) });
+    const submit = turnNow.tools[SUBMIT_NAME] as { description: string };
+    expect(submit.description).toContain('Images in this chat: file_1.');
+    const refused = await turnNow.call(SUBMIT_NAME, { note: 'n', image: 'file_2' });
+    expect(refused).toMatch(/another member/);
+    expect(sent).toEqual([]);
+    expect(await turnNow.call(SUBMIT_NAME, { note: 'n', image: 'file_1' })).toContain('saved');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('keeps an image a tool returned in the same turn usable', async () => {
+    const ctl = await setUp();
+    ctl.allowGroup(true);
+    const turnNow = await turn({ ...two, record: from(aina) });
+    expect(await turnNow.call(SHOT_NAME, {})).toContain('[image file_3');
+    expect(await turnNow.call(SUBMIT_NAME, { note: 'n', image: 'file_3' })).toContain('saved');
+  });
+
+  it('does not offer a write tool when the turn has not exactly one asking member', async () => {
+    const ctl = await setUp();
+    ctl.allowGroup(true);
+    for (const record of [from(aina, budi), from(), undefined]) {
+      const turnNow = await turn({ ...two, record });
+      expect(Object.keys(turnNow.tools)).toEqual([SHOT_NAME]);
+    }
+  });
+
+  it('hands the guards the asking member, so only their messages count', async () => {
+    const ctl = await setUp();
+    ctl.allowGroup(true);
+    SUBMIT.guards = { fromCustomer: ['note'] };
+    try {
+      const turnNow = await turn({ ...two, record: from(aina) });
+      await turnNow.call(SUBMIT_NAME, { note: 'hello there', image: 'file_1' });
+      expect(textsAsked).toEqual([[jid, [aina]]]);
+    } finally {
+      delete SUBMIT.guards;
+    }
   });
 });
 
@@ -285,12 +349,12 @@ describe('extensions', () => {
   it('tells an extension which write tools an admin allowed in groups', async () => {
     await setUp([extension]);
     seen.length = 0;
-    await turn({ lookupsOnly: true, group: true });
+    await turn({ lookupsOnly: true, group: true, record: from(aina) });
     const first = seen.at(-1)!;
     expect(first.group).toBe(true);
     expect(first.groupWriteAllowed!('post_claim')).toBe(false);
     setGroupWriteAllowed(t.ctx.db, 'ext:shots', agentId, 'post_claim', true, 1);
-    await turn({ lookupsOnly: true, group: true });
+    await turn({ lookupsOnly: true, group: true, record: from(aina) });
     expect(seen.at(-1)!.groupWriteAllowed!('post_claim')).toBe(true);
     expect(seen.at(-1)!.groupWriteAllowed!('other')).toBe(false);
   });

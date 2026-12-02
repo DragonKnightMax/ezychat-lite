@@ -39,6 +39,13 @@ export interface AgentToolsInput {
    * when `groupWriteAllowed(toolName)` says an admin switched it on for this agent (absent: no).
    */
   group?: boolean;
+  /**
+   * A group turn: the member being answered (resolved JID; the batch's single sender), null when
+   * there is not exactly one, undefined in a direct chat. A group write acts for this member
+   * only: `files.resolve` refuses images other members sent, and `groupWriteAllowed` is false
+   * without one. Read this member's messages only for a consent or a detail check.
+   */
+  asker?: string | null;
   /** Whether this agent's admin allowed this write tool in group chats (`setGroupWriteAllowed`). */
   groupWriteAllowed?: (toolName: string) => boolean;
 }
@@ -233,7 +240,9 @@ export async function extensionAgentTools(
         ...input,
         // The switch an admin set for this extension's tools (one namespace per extension).
         groupWriteAllowed: (tool) =>
-          agentId !== undefined && groupWriteAllowed(ctx.db, `ext:${ext.name}`, agentId, tool),
+          agentId !== undefined &&
+          (!input.group || !!input.asker) &&
+          groupWriteAllowed(ctx.db, `ext:${ext.name}`, agentId, tool),
       });
     } catch (error) {
       log.warn(

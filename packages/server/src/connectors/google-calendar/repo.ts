@@ -130,15 +130,25 @@ export function lastOffer(
   return row ?? null;
 }
 
-/** The customer's own recent messages in this chat (text and voice transcripts), newest first. */
-export function customerTexts(db: DB, chatJid: string, limit = 200): string[] {
+/**
+ * The customer's own recent messages in this chat (text and voice transcripts), newest first.
+ * `senderJids` (a group: the JIDs of the member being answered) keeps only that member's.
+ */
+export function customerTexts(
+  db: DB,
+  chatJid: string,
+  limit = 200,
+  senderJids?: readonly string[],
+): string[] {
   return (
     db
       .prepare(
         `SELECT COALESCE(body, '') || ' ' || COALESCE(transcript, '') AS text FROM messages
-         WHERE chat_jid = ? AND from_me = 0 ORDER BY timestamp DESC LIMIT ?`,
+         WHERE chat_jid = ? AND from_me = 0
+         ${senderJids ? `AND sender_jid IN (${senderJids.map(() => '?').join(', ')})` : ''}
+         ORDER BY timestamp DESC LIMIT ?`,
       )
-      .all(chatJid, limit) as Array<{ text: string }>
+      .all(chatJid, ...(senderJids ?? []), limit) as Array<{ text: string }>
   ).map((row) => row.text);
 }
 

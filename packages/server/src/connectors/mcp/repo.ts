@@ -346,14 +346,23 @@ export function consentUsed(
     .get(id, tool, chatJid, messageId);
 }
 
-/** The customer's latest message in this chat after `since` (the confirming message), or null. */
-export function customerMessageSince(db: DB, chatJid: string, since: number): string | null {
+/**
+ * The customer's latest message in this chat after `since` (the confirming message), or null.
+ * `senderJids` (a group: the JIDs of the member being answered) counts only that member's messages.
+ */
+export function customerMessageSince(
+  db: DB,
+  chatJid: string,
+  since: number,
+  senderJids?: readonly string[],
+): string | null {
   const row = db
     .prepare(
       `SELECT id FROM messages WHERE chat_jid = ? AND from_me = 0 AND timestamp > ?
+       ${senderJids ? `AND sender_jid IN (${senderJids.map(() => '?').join(', ')})` : ''}
        ORDER BY timestamp DESC, id DESC LIMIT 1`,
     )
-    .get(chatJid, since) as { id: string } | undefined;
+    .get(chatJid, since, ...(senderJids ?? [])) as { id: string } | undefined;
   return row?.id ?? null;
 }
 

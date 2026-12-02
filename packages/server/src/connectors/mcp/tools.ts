@@ -10,6 +10,7 @@ import {
   type ExtensionToolCall,
   type ExtensionToolsTurn,
 } from '../../ai/agent/extension-tools.js';
+import { getAliases } from '../../chats/aliases.js';
 import type { AppContext } from '../../context.js';
 import { getChats } from '../../wa-bridge/index.js';
 import {
@@ -124,6 +125,12 @@ export async function mcpConnectorAgentTools(
     group?: boolean;
     /** The images of this turn (handles); without it no file field is offered. */
     files?: TurnFiles;
+    /**
+     * A group turn: the member being answered (resolved JID), null when it is not exactly one.
+     * A write tool then acts for that member only (their images, their messages) and is not
+     * offered at all without one. Absent: a direct chat.
+     */
+    asker?: string | null;
   },
 ): Promise<ExtensionToolsTurn> {
   const service = ctx.services.connectorMcp;
@@ -159,6 +166,7 @@ export async function mcpConnectorAgentTools(
   if (!agent) return turn;
   const chatJid = input.chatJid;
   const timeZone = service.timeZone();
+  const askerJids = options.asker ? getAliases(ctx).group(options.asker) : undefined;
   const taken = new Set<string>(CORE_AGENT_TOOL_NAMES);
   let schemaChars = 0;
 
@@ -192,6 +200,8 @@ export async function mcpConnectorAgentTools(
         !(options.group && connector.groupTools[def.name] === true)
       )
         continue;
+      // Fail closed: no single asking member, no change tool in a group.
+      if (options.group && def.access === 'write' && !options.asker) continue;
       // File fields (base64 strings) become handle strings: the model never writes image bytes.
       const files = options.files;
       const plan = files ? fileFieldPlan(partner.inputSchema!) : null;
@@ -258,7 +268,7 @@ export async function mcpConnectorAgentTools(
           description(connector, def, { name: firstName, isFirst: firstName === name }) +
           (filePlan && files?.size
             ? `
-Images in this chat: ${files.list()}.`
+Images in this chat: ${files.list(write ? options.asker : undefined)}.`
             : ''),
         inputSchema: jsonSchema<Record<string, unknown>>(schema),
         execute: async (raw: Record<string, unknown>) => {
@@ -293,7 +303,8 @@ Images in this chat: ${files.list()}.`
               settingDefs: entry.settings ?? [],
               timeZone,
               now: service.now(),
-              customerTexts: () => service.customerTexts(chatJid),
+              askerJids,
+              customerTexts: () => service.customerTexts(chatJid, askerJids),
               savedContact: () => service.savedContact(chatJid),
             });
             if (!verdict.ok) {
@@ -324,7 +335,13 @@ Images in this chat: ${files.list()}.`
             const open = await session();
             let sendArgs = args;
             if (filePlan && files) {
-              const swapped = swapFileHandles(filePlan, args, files, chatJid);
+              const swapped = swapFileHandles(
+                filePlan,
+                args,
+                files,
+                chatJid,
+                write ? options.asker : undefined,
+              );
               if (!swapped.ok) {
                 if (reservation !== null) service.releaseCall(reservation);
                 finish(true, started, { refused: true });
