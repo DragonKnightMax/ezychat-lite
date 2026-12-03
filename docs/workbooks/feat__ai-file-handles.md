@@ -8,7 +8,7 @@ Branch: `feat/ai-file-handles` · Every agent updates its stage with
 | Design | done | Design-only (mock-index order 54, like agent-name-link-to-setup): one switch row, Allow in group chats with an info tip, under a change tool that is on, on the existing partner Settings card; no new screen or flow. Design-system patterns Switch and InfoTip; screenshots docs/screenshots/connectors/partner-kedai-settings-*. | 1f6e8c1 | 2026-12-02 |
 | Dev | todo |  |  |  |
 | Unit tests | pass | web connectors suite 183 passed; server group guards, file handles, turn files tests | 1f6e8c1 | 2026-12-02 |
-| E2E | pass | npm run e2e (Playwright, fake WhatsApp, mock AI): 196 passed, 32 skipped, 0 failed | 949c431 | 2026-12-02 |
+| E2E | pass | npm run e2e: 196 passed, 32 skipped on d4c6b15 (handle listing on extension tools) | d4c6b15 | 2026-12-03 |
 | Dev Build | done | Mock-model Dev Build (5 rows) and real-model AI eval 100/100 vs main 83/100 in docs/dev-build-checks.md | 949c431 | 2026-12-02 |
 | Screen review | done | Partner Settings card, Allow in group chats switch: off at start, save, reload; 1280 and 360 px with touch (44 px label row), no overflow or page errors; light only | 949c431 | 2026-12-02 |
 
@@ -21,3 +21,4 @@ Branch: `feat/ai-file-handles` · Every agent updates its stage with
 - 2026-12-02 E2E: pass — npm run e2e (Playwright, fake WhatsApp, mock AI): 196 passed, 32 skipped, 0 failed (949c431)
 - 2026-12-02 Dev Build: done — Mock-model Dev Build (5 rows) and real-model AI eval 100/100 vs main 83/100 in docs/dev-build-checks.md (949c431)
 - 2026-12-02 Screen review: done — Partner Settings card, Allow in group chats switch: off at start, save, reload; 1280 and 360 px with touch (44 px label row), no overflow or page errors; light only (949c431)
+- 2026-12-03 E2E: pass — npm run e2e: 196 passed, 32 skipped on d4c6b15 (handle listing on extension tools) (d4c6b15)
