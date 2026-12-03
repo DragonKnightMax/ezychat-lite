@@ -10,7 +10,7 @@ Branch: `feat/ai-file-handles` · Every agent updates its stage with
 | Unit tests | pass | web connectors suite 183 passed; server group guards, file handles, turn files tests | 1f6e8c1 | 2026-12-02 |
 | E2E | pass | npm run e2e: 196 passed, 32 skipped on d4c6b15 (handle listing on extension tools) | d4c6b15 | 2026-12-03 |
 | Dev Build | done | Mock-model Dev Build (5 rows) and real-model AI eval 100/100 vs main 83/100 in docs/dev-build-checks.md | 949c431 | 2026-12-02 |
-| Screen review | done | Partner Settings card, Allow in group chats switch: off at start, save, reload; 1280 and 360 px with touch (44 px label row), no overflow or page errors; light only | 949c431 | 2026-12-02 |
+| Screen review | pass | Partner connector Settings card (the only screen #439 changes): Allow in group chats off, on and its hint; desktop 1280 + mobile 360, light + dark; screenshots in docs/screenshots/connectors/group-switch/. No overflow or page errors; the switch shows only for a data-changing tool that is on; plain wording with an InfoTip; no findings, no code change. | d04537f8 | 2026-12-03 |
 
 ## Log
 
@@ -22,3 +22,4 @@ Branch: `feat/ai-file-handles` · Every agent updates its stage with
 - 2026-12-02 Dev Build: done — Mock-model Dev Build (5 rows) and real-model AI eval 100/100 vs main 83/100 in docs/dev-build-checks.md (949c431)
 - 2026-12-02 Screen review: done — Partner Settings card, Allow in group chats switch: off at start, save, reload; 1280 and 360 px with touch (44 px label row), no overflow or page errors; light only (949c431)
 - 2026-12-03 E2E: pass — npm run e2e: 196 passed, 32 skipped on d4c6b15 (handle listing on extension tools) (d4c6b15)
+- 2026-12-03 Screen review: pass — Partner connector Settings card (the only screen #439 changes): Allow in group chats off, on and its hint; desktop 1280 + mobile 360, light + dark; screenshots in docs/screenshots/connectors/group-switch/. No overflow or page errors; the switch shows only for a data-changing tool that is on; plain wording with an InfoTip; no findings, no code change. (d04537f8)
