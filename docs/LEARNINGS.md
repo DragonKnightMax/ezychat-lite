@@ -891,6 +891,7 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
 - `npm run coverage:changed` compares the branch's commits with `main`: before the first commit it says "no changed
   executable lines" and proves nothing. Commit, then run it. A fresh cloud checkout also needs `npm ci` before any vitest run.
 
+- The partner-connector scripts (`e2e/devbuild-partner-check.mjs`, `e2e/partner-screens.mjs`) call the HTTPS test partner from Node, so run them with `NODE_EXTRA_CA_CERTS` set to the test server's `cert.pem` (the cli prints it) or they die with `DEPTH_ZERO_SELF_SIGNED_CERT`; the check is not re-runnable on the same data (its "off by default" steps see the earlier run's switches), so start a fresh dev server per run.
 ## Build, tooling and Windows
 
 - `npm run test:coverage` on a busy Windows PC can fail a few server tests with `EPERM … wati-test-*` (a temp data
