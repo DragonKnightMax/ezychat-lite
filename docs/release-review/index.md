@@ -41,3 +41,4 @@ Every release review run, newest last. Never pruned.
 | 2026-11-11 | #347 | `3ad49fd` | critical | 25 | risk:human | docs/release-review/log.md |
 | 2026-11-22 | #417 | `2e98d2d` | critical | 60 | risk:human | docs/release-review/log.md |
 | 2026-12-03 | #439 | `d04537f` | critical | 60 | risk:human | docs/release-review/log.md |
+| 2026-12-03 | #439 | `02c4353` | critical | 65 | risk:human | docs/release-review/log.md |

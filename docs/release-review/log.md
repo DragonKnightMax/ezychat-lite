@@ -468,3 +468,27 @@ Tier **critical**, set by: packages/server/src/index.ts
 Hard stops: none
 
 Decision: **risk:human**
+
+## 2026-12-03 · PR #439 · `02c4353` · risk:human (65)
+
+**NOT READY: score 65 < 70: the owner tests and approves · risk:human (65)**
+
+Tier **critical**, set by: packages/server/src/index.ts
+
+| Item | Points | Proof |
+| --- | --- | --- |
+| Start | 50 | |
+| Tier: critical | -30 | ✓ |
+| Size: 644 code lines | -20 | ✓ |
+| Changed-lines coverage 100 % | +20 | ✓ |
+| e2e covers the change | +10 | ✓ |
+| Desktop link check | +5 | ✓ |
+| Dev Build check | +10 | ✓ |
+| Screen review | +5 | ✓ |
+| Real-part test | +15 | ✓ |
+| Review comments: 0 open of 10 | 0 | ✓ |
+| **Score** | **65** | |
+
+Hard stops: none
+
+Decision: **risk:human**
