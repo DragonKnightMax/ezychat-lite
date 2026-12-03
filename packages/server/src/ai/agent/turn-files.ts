@@ -54,6 +54,17 @@ export class TurnFiles {
   }
 
   /**
+   * "file_1 (image/jpeg, 84 KB), file_2 (…)": what the model may pass, with type and size; empty
+   * when there is none. `asker` filters like `list`.
+   */
+  listing(asker?: string | null): string {
+    return [...this.files]
+      .filter(([, file]) => asker === undefined || !file.owner || file.owner === asker)
+      .map(([handle, file]) => describeFile({ handle, mime: file.mime, size: file.bytes.length }))
+      .join(', ');
+  }
+
+  /**
    * `chatJid` is the chat the caller acts in: a store of another chat resolves nothing. `asker`
    * (a group write: the member being answered, resolved JID; null = unknown) refuses an image
    * another member sent. Left out: no member rule (a direct chat, a look-up).
@@ -79,6 +90,12 @@ export interface AgentTurnFiles {
   add(bytes: Buffer): FileInfo | null;
   /** The bytes behind a handle of this turn and chat. */
   resolve(handle: unknown): Resolved;
+  /**
+   * The handles this turn holds, "file_1 (image/jpeg, 84 KB), …" (a group turn: only the ones the
+   * asker may use). The core adds it to the description of a tool whose input has a field that
+   * starts with `FILE_HANDLE_FIELD_MARKER`.
+   */
+  listing(): string;
 }
 
 /** `asker` (a group turn): the member being answered; `resolve` then refuses other members' images. */
@@ -86,6 +103,7 @@ export function agentTurnFiles(files: TurnFiles, asker?: string | null): AgentTu
   return {
     add: (bytes) => files.add(bytes),
     resolve: (handle) => files.resolve(handle, undefined, asker),
+    listing: () => files.listing(asker),
   };
 }
 
@@ -123,8 +141,11 @@ const isFileNode = (node: Node) =>
 
 /** The only sibling names core fills (no guessing from other names such as `*_base64`). */
 const TYPE_PROPS = ['content_type', 'mime_type'];
+/** An extension's handle field description starts with this; the core then lists the turn's handles on the tool. */
+export const FILE_HANDLE_FIELD_MARKER = 'File handle of an image';
 const HANDLE_TEXT =
-  'File handle of an image (for example file_1): one shown to you in this conversation or returned by a tool. Never write the image itself.';
+  FILE_HANDLE_FIELD_MARKER +
+  ' (for example file_1): one shown to you in this conversation or returned by a tool. Never write the image itself.';
 
 /**
  * Finds every string property marked `contentEncoding: "base64"` and rewrites the schema for the

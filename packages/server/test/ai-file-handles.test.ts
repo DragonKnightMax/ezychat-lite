@@ -1,12 +1,12 @@
 // File handles in an AI turn: inbound images and tool-result images become opaque handles, a tool's
 // base64 field takes a handle, the group "Allow in group chats" switch and the extension API.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { tool, type ToolSet } from 'ai';
+import { jsonSchema, tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import { ConnectorEntry, type ConnectorTool } from '@ezychat/shared';
 import { listAgents } from '../src/ai/agents.js';
 import { agentTurnTools } from '../src/ai/agent/turn-tools.js';
-import { FILE_MAX_BYTES } from '../src/ai/agent/turn-files.js';
+import { FILE_HANDLE_FIELD_MARKER, FILE_MAX_BYTES } from '../src/ai/agent/turn-files.js';
 import type { AgentToolsInput } from '../src/ai/agent/extension-tools.js';
 import type { ServerExtension } from '../src/extensions.js';
 import type { PartnerTool } from '../src/connectors/mcp/mcp.js';
@@ -357,5 +357,81 @@ describe('extensions', () => {
     await turn({ lookupsOnly: true, group: true, record: from(aina) });
     expect(seen.at(-1)!.groupWriteAllowed!('post_claim')).toBe(true);
     expect(seen.at(-1)!.groupWriteAllowed!('other')).toBe(false);
+  });
+});
+
+describe('the handle list on an extension tool', () => {
+  const handleField = {
+    type: 'string' as const,
+    description: `${FILE_HANDLE_FIELD_MARKER} (for example file_1): the picture.`,
+  };
+  const extension: ServerExtension = {
+    name: 'shots',
+    async agentTools(_ctx, input) {
+      input.files!.add(PNG); // a tool's image: the next number after the turn's own
+      return {
+        tools: {
+          send_shot: tool({
+            description: 'Send a screenshot',
+            inputSchema: jsonSchema({ type: 'object', properties: { image: handleField } }),
+            execute: async () => 'ok',
+          }),
+          plain: tool({
+            description: 'No files here',
+            inputSchema: z.object({ q: z.string() }),
+            execute: async () => 'ok',
+          }),
+        } as ToolSet,
+        info: {},
+      };
+    },
+  };
+  const describe_ = (result: { tools: ToolSet }, name: string) =>
+    (result.tools[name] as unknown as { description: string }).description;
+
+  it('lists every handle, in order, with type and size, only on a tool with a handle field', async () => {
+    await setUp([extension]);
+    const result = await turn({ images: [png, png] });
+    expect(describe_(result, 'send_shot')).toBe(
+      `Send a screenshot
+Images in this chat: file_1 (image/png, 1 KB), file_2 (image/png, 1 KB), file_3 (image/png, 1 KB).`,
+    );
+    expect(describe_(result, 'plain')).toBe('No files here');
+  });
+
+  it('adds nothing when the turn has no image', async () => {
+    await setUp([
+      {
+        ...extension,
+        async agentTools() {
+          return {
+            tools: {
+              send_shot: tool({
+                description: 'Send a screenshot',
+                inputSchema: jsonSchema({ type: 'object', properties: { image: handleField } }),
+                execute: async () => 'ok',
+              }),
+            } as ToolSet,
+            info: {},
+          };
+        },
+      },
+    ]);
+    const result = await turn();
+    expect(describe_(result, 'send_shot')).toBe('Send a screenshot');
+  });
+
+  it('in a group lists only the asking member images and the ones a tool returned', async () => {
+    await setUp([extension]);
+    const result = await turn({
+      images: [png, png],
+      imageSenders: [aina, budi],
+      group: true,
+      lookupsOnly: true,
+      record: from(aina),
+    });
+    expect(describe_(result, 'send_shot')).toBe(
+      'Send a screenshot\nImages in this chat: file_1 (image/png, 1 KB), file_3 (image/png, 1 KB).',
+    );
   });
 });

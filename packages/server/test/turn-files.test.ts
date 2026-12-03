@@ -34,6 +34,21 @@ describe('TurnFiles', () => {
     expect(files.add(Buffer.concat([PNG, Buffer.alloc(FILE_MAX_BYTES)]))).toBeNull();
   });
 
+  it('lists handles in order with type and size, and filters by asker', () => {
+    const files = new TurnFiles('g@g.us');
+    expect(files.listing()).toBe('');
+    files.add(PNG, 'a@s.whatsapp.net');
+    files.add(JPEG, 'b@s.whatsapp.net');
+    files.add(PNG); // a tool's image: the next number, usable by anyone
+    expect(files.listing()).toBe(
+      'file_1 (image/png, 1 KB), file_2 (image/jpeg, 1 KB), file_3 (image/png, 1 KB)',
+    );
+    expect(files.listing('a@s.whatsapp.net')).toBe(
+      'file_1 (image/png, 1 KB), file_3 (image/png, 1 KB)',
+    );
+    expect(files.listing(null)).toBe('file_3 (image/png, 1 KB)');
+  });
+
   it('answers an unknown handle with a plain message', () => {
     const files = new TurnFiles('a@s.whatsapp.net');
     const got = files.resolve('file_9');

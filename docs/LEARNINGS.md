@@ -1671,6 +1671,7 @@ mock from its recorded revision (`git checkout <rev> -- docs/features/<f>/mock`)
 ## AI sales agent
 
 - A model never carries file bytes: give it opaque per-turn handles (`ai/agent/turn-files.ts`), keep the bytes in a store made per `agentTurnTools` call, and check chat, size and sniffed type when a handle comes back. Never fetch a URL a tool returns, and fill a file's type only from schema markers (`contentEncoding`, `contentMediaType`, sibling `content_type`/`mime_type`), never from property-name guesses.
+- A name the model must pass back (a file handle) has to be shown to it in the tool's own description (`Images in this chat: file_1 (image/png, 84 KB), …`, as Drive does with its labels), for extension tools too (`describedWithFiles`): the conversation only says `[image]`, and a real model otherwise says it "cannot access the attachment" and hands over. Test it with the real model and no hint in the agent's role text; a mock that passes the handle proves nothing here.
 - A new per-tool field on connector agent settings must be kept by the writer that rebuilds `tools_json` (`putAgentSettings`), or the next save of another field silently drops it; and an input-typed zod default (`groupTools`) makes older callers' types fail, so type the writer's body with the optional field.
 
 - A prompt fact like "Today is <date>" is not the clock: any AI that plans times (scheduled tasks, bookings) needs the current time and the next allowed step, or it guesses (Ask Ezy offered 6:00 PM for "1 min later").

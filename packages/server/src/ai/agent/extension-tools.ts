@@ -4,7 +4,7 @@ import type { AiToolUsedPayload } from '@ezychat/shared';
 import { AI_TOOL_LABEL_CHARACTERS } from '@ezychat/shared';
 import type { AppContext } from '../../context.js';
 import { groupWriteAllowed } from '../../connectors/mcp/repo.js';
-import type { AgentTurnFiles } from './turn-files.js';
+import { FILE_HANDLE_FIELD_MARKER, type AgentTurnFiles } from './turn-files.js';
 
 /**
  * The kind of agent that may get extension tools. Every customer-facing AI agent passes `'sales'`
@@ -138,6 +138,19 @@ export interface ExtensionToolsTurn {
   /** Every finished call (Try it shows them). */
   calls(): ExtensionToolCall[];
   dispose(): Promise<void>;
+}
+
+/**
+ * A tool with a file-handle field (its schema holds `FILE_HANDLE_FIELD_MARKER`) is told which
+ * handles this turn has: the model never sees a handle name anywhere else.
+ */
+function describedWithFiles(original: ToolSet[string], listing: string): unknown {
+  const schema = (original as { inputSchema?: { jsonSchema?: unknown } }).inputSchema;
+  const description = (original as { description?: unknown }).description;
+  if (!listing || !JSON.stringify(schema?.jsonSchema ?? null).includes(FILE_HANDLE_FIELD_MARKER))
+    return description;
+  return `${typeof description === 'string' ? description : ''}
+Images in this chat: ${listing}.`.trim();
 }
 
 const label = (text: unknown, fallback: string) => {
@@ -275,6 +288,7 @@ export async function extensionAgentTools(
       const sourceLabel = label(info?.sourceLabel, ext.name);
       tools[name] = {
         ...original,
+        description: describedWithFiles(original, input.files?.listing() ?? ''),
         execute: async (args: unknown, callOptions: ToolExecutionOptions<unknown>) => {
           options.onCall?.(name);
           const started = Date.now();
