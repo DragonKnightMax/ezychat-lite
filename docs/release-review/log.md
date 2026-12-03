@@ -444,3 +444,27 @@ Hard stops: none
 Migration: packages/server/src/db/migrations/047_media_thumb_own.sql — adds-only
 
 Decision: **risk:human**
+
+## 2026-12-03 · PR #439 · `d04537f` · risk:human (60)
+
+**NOT READY: score 60 < 70: the owner tests and approves · risk:human (60)**
+
+Tier **critical**, set by: packages/server/src/index.ts
+
+| Item | Points | Proof |
+| --- | --- | --- |
+| Start | 50 | |
+| Tier: critical | -30 | ✓ |
+| Size: 644 code lines | -20 | ✓ |
+| Changed-lines coverage 100 % | +20 | ✓ |
+| e2e covers the change | +10 | ✓ |
+| Desktop link check | +5 | ✓ |
+| Dev Build check | +10 | ✓ |
+| Screen review | 0 | ✗ missing |
+| Real-part test | +15 | ✓ |
+| Review comments: 0 open of 10 | 0 | ✓ |
+| **Score** | **60** | |
+
+Hard stops: none
+
+Decision: **risk:human**
